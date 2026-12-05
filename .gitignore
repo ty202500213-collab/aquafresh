@@ -1,0 +1,12 @@
+node_modules/
+frontend/dist/
+*.log
+.DS_Store
+Thumbs.db
+backend/uploads/
+
+# DB dumps hold real user data
+database/backup_*.sql
+*.tsbuildinfo
+.env
+.env.*
