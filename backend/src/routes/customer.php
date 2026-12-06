@@ -266,14 +266,10 @@ function route_place_order(): void
     if ($method === 'gcash' && !$q['branch']['gcash_number']) {
         throw new HttpError(422, 'This branch does not accept GCash yet. Please choose cash.');
     }
-    // Avoid accidental double orders (double-tap on slow connections).
-    $dup = db()->prepare(
-        "SELECT id FROM orders WHERE customer_id = ? AND total = ? AND status = 'pending'
-            AND created_at > NOW() - INTERVAL 20 SECOND LIMIT 1"
-    );
-    $dup->execute([$user['id'], $q['priced']['total']]);
-    if ($existing = $dup->fetchColumn()) {
-        json_response(['order' => order_detail((int) $existing)], 200);
+    // Avoid accidental double orders (double-tap on slow connections): only an identical order
+    // (same items, fulfillment, address/branch, express and payment) placed seconds ago counts.
+    if ($existing = recent_duplicate_order($user['id'], $q, $method)) {
+        json_response(['order' => order_detail($existing)], 200);
         return;
     }
 
@@ -299,6 +295,37 @@ function route_place_order(): void
     });
 
     json_response(['order' => order_detail($orderId)], 201);
+}
+
+/** Id of an identical pending order this customer placed in the last 20 seconds, or null. */
+function recent_duplicate_order(int $customerId, array $q, string $method): ?int
+{
+    $items = array_map(static fn ($l) => $l['product_id'] . ':' . $l['qty'], $q['priced']['lines']);
+    sort($items);
+    $stmt = db()->prepare(
+        "SELECT o.id, o.fulfillment, o.address_id, o.branch_id, o.is_express, o.payment_method,
+                (SELECT GROUP_CONCAT(CONCAT(oi.product_id, ':', oi.qty) ORDER BY oi.product_id SEPARATOR ',')
+                   FROM order_items oi WHERE oi.order_id = o.id) AS items
+           FROM orders o
+          WHERE o.customer_id = ? AND o.total = ? AND o.status = 'pending' AND o.source = 'online'
+            AND o.created_at > NOW() - INTERVAL 20 SECOND
+          ORDER BY o.id DESC"
+    );
+    $stmt->execute([$customerId, $q['priced']['total']]);
+    $wantMethod = $method === 'cod' && $q['fulfillment'] === 'pickup' ? 'cash' : $method;
+    foreach ($stmt->fetchAll() as $o) {
+        $theirs = explode(',', (string) $o['items']);
+        sort($theirs);
+        if ($theirs === $items
+            && $o['fulfillment'] === $q['fulfillment']
+            && (int) $o['address_id'] === ($q['address'] ? (int) $q['address']['id'] : 0)
+            && (int) $o['branch_id'] === (int) $q['branch']['id']
+            && (bool) $o['is_express'] === (bool) $q['express']
+            && $o['payment_method'] === $wantMethod) {
+            return (int) $o['id'];
+        }
+    }
+    return null;
 }
 
 /** Customer may only see their own orders. Staff may see orders in their branches. Crew sees trip orders. */

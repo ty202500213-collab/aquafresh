@@ -14,7 +14,8 @@ function message_payload(array $m, int $viewerId): array
         'body' => $m['body'],
         'side' => $m['sender_side'],
         'sender_name' => $m['sender_name'],
-        'sender_role' => $m['sender_role'],
+        // Sent from the customer side = a customer message, even if that person was hired later.
+        'sender_role' => $m['sender_side'] === 'customer' ? 'customer' : $m['sender_role'],
         'mine' => (int) $m['sender_id'] === $viewerId,
         'created_at' => $m['created_at'],
     ];
