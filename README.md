@@ -41,8 +41,10 @@ SoloProjexxts/
 2. In MySQL Workbench connect to `127.0.0.1:3306`, user `root`, no password.
 3. **File → Open SQL Script…** → `database/schema.sql` → run it (⚡).
 
-⚠️ Running the script **drops and recreates** the `water_station` database. Re-run it whenever the
-schema changes (it changed in this version: new columns plus an `inventory_movements` table).
+⚠️ Running the script **drops and recreates** the `water_station` database, which **deletes all your
+data**. Only run it for a first-time setup or to start over with sample data. To update a database
+that already holds your data, run the files in `database/migrations/` instead (see
+[Database changes](#database-changes-migrations) below).
 
 ## 2. Backend (PHP API)
 
@@ -159,3 +161,8 @@ The site uses `#/` URLs (e.g. `/#/orders/12`), so no server rewrite rules are ne
 
 Existing databases are upgraded with the dated files in `database/migrations/` (run each once, in order;
 back up first). A fresh import of `schema.sql` already includes them all.
+
+## Automated tests
+
+`node tests/run.mjs` tests every account, page and button on a separate `water_station_test`
+database, so your real data is never touched. See [tests/README.md](tests/README.md).

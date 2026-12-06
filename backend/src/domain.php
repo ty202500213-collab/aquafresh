@@ -692,7 +692,8 @@ function save_upload(string $field, string $prefix, bool $required = false, bool
 
 function upload_dir(): string
 {
-    $dir = __DIR__ . '/../uploads';
+    // UPLOAD_DIR lets the automated tests keep their sample photos out of the real uploads folder.
+    $dir = getenv('UPLOAD_DIR') ?: __DIR__ . '/../uploads';
     if (!is_dir($dir)) {
         mkdir($dir, 0775, true);
     }

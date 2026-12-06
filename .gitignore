@@ -10,3 +10,6 @@ database/backup_*.sql
 *.tsbuildinfo
 .env
 .env.*
+
+# Test run output (logs, screenshots, sample uploads)
+tests/output/
