@@ -272,6 +272,8 @@ ol, ul { list-style: none; }
 a.tr:hover, button.tr:hover { background: var(--surface-2); }
 .tr > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
 .tr small { color: var(--muted); font-size: 12.5px; }
+/* Long emails / names wrap inside their own column instead of running into the next one. */
+.tr > span > * { max-width: 100%; overflow-wrap: anywhere; }
 .tr .num { text-align: right; align-items: flex-end; }
 .tr.th { display: none; }
 /* phone: each row is a card with label: value lines */
@@ -614,6 +616,8 @@ a.stop-record:hover strong { color: var(--brand-700); }
 
 .toast-stack { position: fixed; z-index: 1100; left: 50%; transform: translateX(-50%); bottom: calc(88px + var(--safe-b)); display: flex; flex-direction: column; gap: 8px; width: min(92vw, 420px); pointer-events: none; }
 @media (min-width: 900px) { .toast-stack { bottom: 28px; } }
+/* On phones popups slide up from the bottom, so toasts move to the top while one is open. */
+@media (max-width: 899px) { body:has(.modal-backdrop) .toast-stack { bottom: auto; top: calc(12px + env(safe-area-inset-top)); } }
 .toast { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 14px; background: var(--ink); color: #fff; font-weight: 600; font-size: 14px; box-shadow: var(--shadow-lg); animation: up 0.2s ease-out; }
 .toast-ok svg { color: #6ee7b0; }
 .toast-bad { background: #8e2b25; }
