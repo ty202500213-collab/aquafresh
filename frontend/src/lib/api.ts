@@ -766,7 +766,7 @@ export const api = {
     express?: boolean;
     notes?: string;
   }) => post<O>("/orders", body),
-  myOrders: () => get<{ orders: OrderSummary[] }>("/orders"),
+  myOrders: (params: Params = {}) => get<Paged<"orders", OrderSummary>>(`/orders${qs(params)}`),
   order: (id: number) => get<O>(`/orders/${id}`),
   cancelOrder: (id: number, reason: string) => post<O>(`/orders/${id}/cancel`, { reason }),
   gcashProof: (id: number, form: FormData) => post<O>(`/orders/${id}/gcash`, form),
@@ -792,8 +792,8 @@ export const api = {
   adminOrderPayment: (id: number, action: "verify" | "reject" | "mark_paid") =>
     post<O>(`/admin/orders/${id}/payment`, { action }),
   adminCancelOrder: (id: number, reason: string) => post<O>(`/admin/orders/${id}/cancel`, { reason }),
-  customers: (q: string, needsReview = false) =>
-    get<{ customers: Customer[] }>(`/admin/customers${qs({ q, needs_review: needsReview ? 1 : undefined })}`),
+  customers: (q: string, needsReview = false, paging: { page?: number; page_size?: number } = {}) =>
+    get<Paged<"customers", Customer>>(`/admin/customers${qs({ q, needs_review: needsReview ? 1 : undefined, ...paging })}`),
   customer: (id: number) =>
     get<{ customer: Customer; addresses: Address[]; orders: OrderSummary[] }>(`/admin/customers/${id}`),
   customerName: (id: number, name: NameInput) =>

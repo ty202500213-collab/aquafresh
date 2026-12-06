@@ -8,16 +8,18 @@ import { navigate, useRoute } from "../lib/router";
 import { CUSTOMER_QUICK_REPLIES, ChatModal } from "../ui/Chat";
 import { Icon } from "../ui/Icon";
 import {
-  Alert, Button, EmptyState, Input, KeyValue, LoadError, PaymentBadge, PhotoInput, Segmented, Spinner, Stars, StatusBadge,
+  Alert, Button, EmptyState, Input, KeyValue, LoadError, Pager, PaymentBadge, PhotoInput, Segmented, Spinner, Stars, StatusBadge,
   Textarea, compressImage, useConfirm, useToast,
 } from "../ui/kit";
 
 export function OrdersPage() {
   const [tab, setTab] = useState<"active" | "past">("active");
-  const orders = useResource(() => api.myOrders().then((r) => r.orders), [], 30000);
-  const list = (orders.data ?? []).filter((o) =>
-    tab === "active" ? !["completed", "cancelled"].includes(o.status) : ["completed", "cancelled"].includes(o.status),
-  );
+  const [page, setPage] = useState(1);
+  const paged = useResource(() => api.myOrders({ status: tab, page }), [tab, page], 30000);
+  const orders = { ...paged, data: paged.data?.orders };
+  const list = orders.data ?? [];
+  const changeTab = (t: "active" | "past") => { setTab(t); setPage(1); };
+  const goPage = (p: number) => { setPage(p); window.scrollTo({ top: 0, behavior: "smooth" }); };
   return (
     <section className="page narrow">
       <div className="page-head">
@@ -26,7 +28,7 @@ export function OrdersPage() {
           <h1>Track every drop</h1>
         </div>
       </div>
-      <Segmented value={tab} onChange={setTab} options={[{ value: "active", label: "Active" }, { value: "past", label: "History" }]} />
+      <Segmented value={tab} onChange={changeTab} options={[{ value: "active", label: "Active" }, { value: "past", label: "History" }]} />
       {orders.loading && !orders.data ? (
         <Spinner />
       ) : orders.error ? (
@@ -69,6 +71,8 @@ export function OrdersPage() {
           })}
         </div>
       )}
+      {paged.data && <Pager page={paged.data.page} pages={paged.data.pages} total={paged.data.total} pageSize={paged.data.page_size}
+        onPage={goPage} noun="orders" />}
     </section>
   );
 }

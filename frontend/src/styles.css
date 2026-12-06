@@ -1115,11 +1115,14 @@ a.mini-row:hover { background: var(--surface-2); }
 .badge-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
 
 /* Names: first / middle / last / suffix. Suffix stays narrow on wide screens. */
+/* Columns follow the space the form actually has (not the screen), so narrow cards stay readable. */
+.name-fields-wrap { container-type: inline-size; }
 .name-fields { display: grid; gap: 14px; grid-template-columns: 1fr; }
-@media (min-width: 600px) { .name-fields { grid-template-columns: 1fr 1fr; } }
-@media (min-width: 900px) { .name-fields { grid-template-columns: 1fr 1fr 1fr 110px; } }
-.modal .name-fields { grid-template-columns: 1fr; }
-@media (min-width: 600px) { .modal .name-fields { grid-template-columns: 1fr 1fr; } }
+@container (min-width: 380px) { .name-fields { grid-template-columns: 1fr 1fr; } }
+@container (min-width: 760px) { .name-fields { grid-template-columns: 1fr 1fr 1fr 130px; } }
+/* Suffix shows "Optional" in placeholder grey until one is picked. */
+.name-suffix select:has(option[value=""]:checked) { color: #9ab0ba; }
+.name-suffix option { color: var(--ink); }
 
 /* Pager: "21-40 of 132 orders · Show 25 · Prev 2/7 Next" */
 .pager { flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; padding: 12px 0 4px; }

@@ -504,15 +504,20 @@ function route_admin_customers(): void
     if (query_param('needs_review') === '1') {
         $where .= ' AND u.name_needs_review = 1';
     }
+    $base = "FROM users u
+          WHERE u.is_active = 1 AND NOT EXISTS (SELECT 1 FROM staff_assignments sa WHERE sa.user_id = u.id) $where";
+    [$page, $per, $offset] = page_params();
+    $count = db()->prepare("SELECT COUNT(*) $base");
+    $count->execute($p);
+    $total = (int) $count->fetchColumn();
     $stmt = db()->prepare(
         "SELECT u.id, u.full_name, u.first_name, u.middle_name, u.last_name, u.suffix, u.name_needs_review,
                 u.email, u.phone, u.gallons_owed, u.password_hash IS NOT NULL AS has_login, u.created_at,
                 (SELECT COUNT(*) FROM orders o WHERE o.customer_id = u.id AND o.status <> 'cancelled') AS orders_count,
                 (SELECT COALESCE(SUM(o.total), 0) FROM orders o WHERE o.customer_id = u.id AND o.status IN ('delivered','completed')) AS total_spent,
                 (SELECT MAX(o.created_at) FROM orders o WHERE o.customer_id = u.id) AS last_order_at
-           FROM users u
-          WHERE u.is_active = 1 AND NOT EXISTS (SELECT 1 FROM staff_assignments sa WHERE sa.user_id = u.id) $where
-          ORDER BY last_order_at IS NULL, last_order_at DESC, u.full_name LIMIT 50"
+           $base
+          ORDER BY last_order_at IS NULL, last_order_at DESC, u.full_name, u.id LIMIT $per OFFSET $offset"
     );
     $stmt->execute($p);
     json_response(['customers' => array_map(static fn ($c) => [
@@ -531,7 +536,7 @@ function route_admin_customers(): void
         'total_spent' => money($c['total_spent']),
         'last_order_at' => $c['last_order_at'],
         'created_at' => $c['created_at'],
-    ], $stmt->fetchAll())]);
+    ], $stmt->fetchAll())] + page_meta($page, $per, $total));
 }
 
 function route_admin_customer(int $id): void

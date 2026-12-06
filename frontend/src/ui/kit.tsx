@@ -104,14 +104,16 @@ export function NameFields({ value, onChange, errors = {}, errorPrefix = "" }: {
 }) {
   const set = (k: keyof NameValue) => (e: { target: { value: string } }) => onChange({ ...value, [k]: e.target.value });
   return (
-    <div className="name-fields">
-      <Input label="First name" autoComplete="given-name" value={value.first_name} error={errors[errorPrefix + "first_name"]} onChange={set("first_name")} />
-      <Input label="Middle name" hint="Optional" autoComplete="additional-name" value={value.middle_name} error={errors[errorPrefix + "middle_name"]} onChange={set("middle_name")} />
-      <Input label="Last name" autoComplete="family-name" value={value.last_name} error={errors[errorPrefix + "last_name"]} onChange={set("last_name")} />
-      <Select label="Suffix" hint="Optional" className="name-suffix" value={value.suffix} error={errors[errorPrefix + "suffix"]} onChange={set("suffix")}>
-        <option value="">None</option>
-        {NAME_SUFFIXES.map((s) => <option key={s} value={s}>{s}</option>)}
-      </Select>
+    <div className="name-fields-wrap">
+      <div className="name-fields">
+        <Input label="First name" autoComplete="given-name" value={value.first_name} error={errors[errorPrefix + "first_name"]} onChange={set("first_name")} />
+        <Input label="Middle name" placeholder="Optional" autoComplete="additional-name" value={value.middle_name} error={errors[errorPrefix + "middle_name"]} onChange={set("middle_name")} />
+        <Input label="Last name" autoComplete="family-name" value={value.last_name} error={errors[errorPrefix + "last_name"]} onChange={set("last_name")} />
+        <Select label="Suffix" className="name-suffix" value={value.suffix} error={errors[errorPrefix + "suffix"]} onChange={set("suffix")}>
+          <option value="">Optional</option>
+          {NAME_SUFFIXES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { useAction, useDebounced, useResource } from "../lib/hooks";
 import { ROLE_LABELS, fmtDate, gallonsOwedText, fmtPhone, peso, telLink, timeAgo } from "../lib/format";
 import { setQuery, useRoute } from "../lib/router";
 import { Icon } from "../ui/Icon";
-import { Alert, Avatar, Badge, Button, Checkbox, EmptyState, Input, LoadError, Modal, NameFields, Select, Spinner, StatusBadge, useToast } from "../ui/kit";
+import { Alert, Avatar, Badge, Button, Checkbox, EmptyState, Input, LoadError, Modal, NameFields, Pager, Select, Spinner, StatusBadge, useToast } from "../ui/kit";
 import { useActiveBranch, useAdmin } from "./AdminApp";
 
 // ------------------------------------------------------------------ staff
@@ -147,7 +147,16 @@ export function Customers() {
   const [q, setQ] = useState("");
   const [check, setCheck] = useState(false);
   const dq = useDebounced(q, 300);
-  const list = useResource(() => api.customers(dq, check).then((r) => r.customers), [dq, check]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  // A new search or filter starts again from page 1.
+  const [lastFilter, setLastFilter] = useState(dq + "|" + check);
+  if (lastFilter !== dq + "|" + check) {
+    setLastFilter(dq + "|" + check);
+    setPage(1);
+  }
+  const paged = useResource(() => api.customers(dq, check, { page, page_size: pageSize }), [dq, check, page, pageSize]);
+  const list = { ...paged, data: paged.data?.customers };
   const selected = query.get("id") ? Number(query.get("id")) : null;
 
   return (
@@ -184,6 +193,8 @@ export function Customers() {
           ))}
         </div>
       )}
+      {paged.data && <Pager page={paged.data.page} pages={paged.data.pages} total={paged.data.total} pageSize={pageSize}
+        onPageSize={(n) => { setPageSize(n); setPage(1); }} onPage={setPage} noun="customers" />}
       {selected && <CustomerModal id={selected} onClose={() => setQuery({ id: null })} onChanged={() => void list.reload(true)} />}
     </div>
   );

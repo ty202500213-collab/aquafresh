@@ -353,11 +353,23 @@ function authorize_order_view(array $user, int $orderId): array
 function route_my_orders(): void
 {
     $user = require_role('customer');
+    // ?status=active (still in progress) or past (completed / cancelled); paged with ?page= & ?page_size=.
+    $where = '';
+    $status = query_param('status');
+    if ($status === 'active') {
+        $where = " AND o.status NOT IN ('completed','cancelled')";
+    } elseif ($status === 'past') {
+        $where = " AND o.status IN ('completed','cancelled')";
+    }
+    [$page, $per, $offset] = page_params(10);
+    $count = db()->prepare("SELECT COUNT(*) FROM orders o WHERE o.customer_id = ? $where");
+    $count->execute([$user['id']]);
+    $total = (int) $count->fetchColumn();
     $stmt = db()->prepare(
-        'SELECT o.*, b.name AS branch_name, ' . items_text_sql() . ',
+        'SELECT o.*, b.name AS branch_name, ' . items_text_sql() . ",
                 (SELECT rating FROM feedback f WHERE f.order_id = o.id) AS rating
            FROM orders o JOIN branches b ON b.id = o.branch_id
-          WHERE o.customer_id = ? ORDER BY o.created_at DESC LIMIT 100'
+          WHERE o.customer_id = ? $where ORDER BY o.created_at DESC, o.id DESC LIMIT $per OFFSET $offset"
     );
     $stmt->execute([$user['id']]);
     $rows = $stmt->fetchAll();
@@ -367,7 +379,7 @@ function route_my_orders(): void
         $out['rating'] = $o['rating'] === null ? null : (int) $o['rating'];
         $out['unread_messages'] = $unread[(int) $o['id']] ?? 0;
         return $out;
-    }, $rows)]);
+    }, $rows)] + page_meta($page, $per, $total));
 }
 
 function route_order_detail(int $id): void

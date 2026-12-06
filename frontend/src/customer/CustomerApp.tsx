@@ -200,7 +200,7 @@ function ShopPage({
   hasAddresses: boolean;
 }) {
   const active = useResource(
-    () => api.myOrders().then((r) => r.orders.filter((o) => !["completed", "cancelled"].includes(o.status))),
+    () => api.myOrders({ status: "active", page_size: 100 }).then((r) => r.orders),
     [],
     30000,
   );
