@@ -5,7 +5,10 @@ export type IconName =
   | "clock" | "truck" | "chevron" | "chevronDown" | "droplet" | "shield" | "x" | "menu" | "search"
   | "phone" | "message" | "navigation" | "camera" | "alert" | "box" | "chart" | "store" | "settings"
   | "logout" | "edit" | "trash" | "cash" | "wallet" | "calendar" | "refresh" | "star" | "download"
-  | "location" | "list" | "up" | "down" | "info" | "receipt" | "map";
+  | "location" | "list" | "up" | "down" | "info" | "receipt" | "map"
+  | "gallonFull" | "gallonEmpty" | "gallonOut" | "gallonCracked";
+
+const JUG = <path d="M10 2.5h4M10.5 2.5v2.5M13.5 2.5V5M10.5 5C7.5 5.8 5.5 7.6 5.5 10.5v8A2.5 2.5 0 0 0 8 21h8a2.5 2.5 0 0 0 2.5-2.5v-8c0-2.9-2-4.7-5-5.5" />;
 
 const P: Record<IconName, ReactNode> = {
   bell: (<><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>),
@@ -53,6 +56,11 @@ const P: Record<IconName, ReactNode> = {
   location: (<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /><circle cx="12" cy="12" r="7" /></>),
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
   map: (<><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2z" /><path d="M9 4v14M15 6v14" /></>),
+  // 5-gallon round jug: cap, neck and body, drawn in four states for the gallon pool.
+  gallonFull: (<><path d="M7 12h10v6.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 18.5z" fill="currentColor" fillOpacity=".28" stroke="none" />{JUG}<path d="M7 12h10" /></>),
+  gallonEmpty: (<>{JUG}<path d="M9.5 17.5h5" strokeDasharray="1.5 2" /></>),
+  gallonOut: (<>{JUG}<path d="M15 15h7M19 12l3 3-3 3" /></>),
+  gallonCracked: (<>{JUG}<path d="m11.5 8.5 1.8 3-2.3 2.2 2 3.3-1.2 2" /><path d="m13.3 11.5 1.7.6" /></>),
 };
 
 export function Icon({ name, size = 20, className }: { name: IconName; size?: number; className?: string }) {

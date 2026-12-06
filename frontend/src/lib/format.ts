@@ -204,3 +204,8 @@ export const crewText = (crew: { full_name: string; role: string }[], short = fa
 
 export const telLink = (p: string | null) => (p ? `tel:${p}` : undefined);
 export const smsLink = (p: string | null, body = "") => (p ? `sms:${p}${body ? `?body=${encodeURIComponent(body)}` : ""}` : undefined);
+
+/** "1 gallon", "2 gallons", "1 empty", "3 empties". */
+export function plural(n: number, one: string, many = one.endsWith("y") && !/[aeiou]y$/.test(one) ? one.slice(0, -1) + "ies" : one + "s"): string {
+  return `${n} ${n === 1 ? one : many}`;
+}

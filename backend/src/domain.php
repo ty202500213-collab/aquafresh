@@ -610,6 +610,12 @@ function set_order_status(array $order, string $status, ?string $note, ?int $by,
         ];
         notify((int) $order['customer_id'], 'Order ' . $order['order_no'] . ': ' . ORDER_STATUS_LABELS[$status],
             $messages[$status] ?? ORDER_STATUS_LABELS[$status], (int) $order['id']);
+        // Text messages only for the moments a customer must act on.
+        if ($status === 'ready_for_pickup') {
+            sms_customer((int) $order['customer_id'], 'Order ' . $order['order_no'] . ' is ready. You can pick it up at the branch.', (int) $order['id']);
+        } elseif ($status === 'cancelled' && $by !== (int) $order['customer_id']) {
+            sms_customer((int) $order['customer_id'], 'Order ' . $order['order_no'] . ' was cancelled by the branch.' . ($note ? " Reason: $note" : ''), (int) $order['id']);
+        }
     }
 }
 

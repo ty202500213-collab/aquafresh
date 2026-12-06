@@ -305,6 +305,9 @@ function route_admin_order_payment(int $id): void
             if ($o['customer_id']) {
                 notify((int) $o['customer_id'], 'Payment confirmed · ' . $o['order_no'],
                     'We received your payment of ₱' . number_format((float) $o['total'], 2) . '. Thank you!', $id);
+                if ($o['payment_method'] === 'gcash') {
+                    sms_customer((int) $o['customer_id'], 'We received your GCash payment of P' . number_format((float) $o['total'], 2) . ' for order ' . $o['order_no'] . '. Thank you!', $id);
+                }
             }
             if ($o['status'] === 'delivered') {
                 set_order_status($o, 'completed', 'Delivered and paid', $user['id']);
@@ -319,6 +322,7 @@ function route_admin_order_payment(int $id): void
             if ($o['customer_id']) {
                 notify((int) $o['customer_id'], 'GCash payment not verified · ' . $o['order_no'],
                     'We could not match your GCash reference. Please check it and submit again, or pay cash on delivery.', $id);
+                sms_customer((int) $o['customer_id'], 'We could not verify your GCash payment for order ' . $o['order_no'] . '. Please check the reference number in the app and submit again.', $id);
             }
         } else {
             throw new HttpError(422, 'Unknown payment action.');

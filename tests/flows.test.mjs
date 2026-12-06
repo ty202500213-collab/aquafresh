@@ -276,8 +276,8 @@ await step(ad, 'count the trip cash → Confirm receipt', async () => {
   await ad.js(`[...[...document.querySelectorAll('.modal')].filter(T.vis).pop().querySelectorAll('.modal-foot button')].pop().click()`); await sleep(2000);
   await expectGone(ad); await ad.waitFor('Received'); return '₱' + exp;
 });
-await step(ad, 'verify remittance', async () => {
-  await ad.click('Verify remittance', 1000, true); await ad.click('Mark verified', 2000); await expectGone(ad); await ad.waitFor('Verified');
+await step(ad, 'manager who counted cannot verify (another manager or the owner does)', async () => {
+  await ad.waitFor('Counted by you');
 });
 await step(ad, 'delivered COD order now completed & paid; "not home" order back in queue', async () => {
   await ad.go(`orders/${phoneOrder}`, 1500); await ad.waitFor('Completed'); await ad.waitFor('Paid');
@@ -355,6 +355,9 @@ await step(ow, 'review the cash closing', async () => {
   await ow.js(`(() => { const s=[...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>/All branches/.test(o.text))); const o=[...s.options].find(o=>/All branches/.test(o.text)); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,o.value); s.dispatchEvent(new Event('change',{bubbles:true})); })()`); await sleep(1200);
   await ow.go('cash-closing', 2000); await ow.click('To review', 1200, true); await ow.click('Review', 1000, true);
   await ow.fill('Note', 'Checked').catch(() => {}); await ow.click('Mark reviewed', 2000); await expectGone(ow);
+});
+await step(ow, 'verify the remittance admin1 counted', async () => {
+  await ow.go(`trips/${tripId}`, 2000); await ow.click('Verify remittance', 1000, true); await ow.click('Mark verified', 2000); await expectGone(ow); await ow.waitFor('Verified');
 });
 await step(ow, 'products: add a product', async () => {
   await ow.go('products', 1500); await ow.click('Add product', 1000, true);

@@ -90,12 +90,7 @@ function route_login(): void
         throw new HttpError(429, 'Too many attempts. Please wait a few minutes and try again.');
     }
 
-    $phone = normalize_ph_phone($login);
-    $stmt = db()->prepare(
-        'SELECT id, password_hash, is_active FROM users WHERE email = ? OR (phone = ? AND ? <> \'\') LIMIT 1'
-    );
-    $stmt->execute([strtolower($login), $phone, $phone]);
-    $row = $stmt->fetch();
+    $row = find_login_user($login);
 
     // Same message for unknown user and wrong password, so accounts can't be probed.
     if (!$row || $row['password_hash'] === null || !password_verify($password, $row['password_hash'])) {
@@ -184,4 +179,110 @@ function route_delete_account(): void
     });
     logout_user();
     json_response(['ok' => true]);
+}
+
+/** The account an email or mobile number logs in to, or null. */
+function find_login_user(string $login): ?array
+{
+    $phone = normalize_ph_phone($login);
+    $stmt = db()->prepare(
+        'SELECT id, phone, password_hash, is_active FROM users WHERE email = ? OR (phone = ? AND ? <> \'\') LIMIT 1'
+    );
+    $stmt->execute([strtolower($login), $phone, $phone]);
+    return $stmt->fetch() ?: null;
+}
+
+/**
+ * POST /api/auth/forgot — texts a 6-digit reset code to the account's mobile number.
+ * Answers the same whether or not the account exists, so accounts can't be probed.
+ */
+function route_forgot_password(): void
+{
+    $login = str_field(json_body(), 'login');
+    if ($login === '') {
+        throw new HttpError(422, 'Enter your email or mobile number.', ['login' => 'Enter your email or mobile number.']);
+    }
+    start_session();
+    $asks = array_values(array_filter($_SESSION['reset_asks'] ?? [], static fn ($t) => $t > time() - 900));
+    if (count($asks) >= 5) {
+        throw new HttpError(429, 'Too many requests. Please wait a few minutes and try again.');
+    }
+    $asks[] = time();
+    $_SESSION['reset_asks'] = $asks;
+
+    $row = find_login_user($login);
+    if ($row && (int) $row['is_active'] && $row['phone'] && $row['password_hash'] !== null) {
+        tx(static function () use ($row) {
+            // At most 3 codes per account every 15 minutes.
+            $n = db()->prepare('SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE');
+            $n->execute([$row['id']]);
+            if ((int) $n->fetchColumn() >= 3) {
+                return;
+            }
+            // A new code replaces any earlier one.
+            db()->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')->execute([$row['id']]);
+            $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+            db()->prepare('INSERT INTO password_resets (user_id, code_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL 10 MINUTE)')
+                ->execute([$row['id'], password_hash($code, PASSWORD_DEFAULT)]);
+            $text = "AquaFresh: Your password reset code is $code. It expires in 10 minutes. Never share this code with anyone.";
+            queue_sms((int) $row['id'], $row['phone'], $text, 'password_reset', null, str_replace($code, '******', $text));
+        });
+    }
+    json_response(['ok' => true]);
+}
+
+/** POST /api/auth/reset — sets a new password with the texted code (5 wrong tries cancel the code). */
+function route_reset_password(): void
+{
+    $body = json_body();
+    $login = str_field($body, 'login');
+    $code = preg_replace('/\D+/', '', str_field($body, 'code'));
+    $new = isset($body['new_password']) && is_string($body['new_password']) ? $body['new_password'] : '';
+    $errors = [];
+    if (strlen($code) !== 6) {
+        $errors['code'] = 'Enter the 6-digit code from the text.';
+    }
+    if (strlen($new) < 8) {
+        $errors['new_password'] = 'Password must be at least 8 characters.';
+    }
+    fail_if($errors);
+
+    $row = $login === '' ? null : find_login_user($login);
+    $ok = tx(static function () use ($row, $code, $new) {
+        if (!$row || !(int) $row['is_active'] || $row['password_hash'] === null) {
+            return false;
+        }
+        $s = db()->prepare(
+            'SELECT * FROM password_resets WHERE user_id = ? AND used_at IS NULL AND expires_at > NOW() ORDER BY id DESC LIMIT 1 FOR UPDATE'
+        );
+        $s->execute([$row['id']]);
+        $r = $s->fetch();
+        if (!$r) {
+            return false;
+        }
+        if (!password_verify($code, $r['code_hash'])) {
+            $tries = (int) $r['attempts'] + 1;
+            db()->prepare('UPDATE password_resets SET attempts = ?, used_at = IF(? >= 5, NOW(), NULL) WHERE id = ?')
+                ->execute([$tries, $tries, $r['id']]);
+            return false;
+        }
+        db()->prepare('UPDATE password_resets SET used_at = NOW() WHERE id = ?')->execute([$r['id']]);
+        db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $row['id']]);
+        notify((int) $row['id'], 'Password changed',
+            'Your password was reset with a code sent to your phone. If this wasn\'t you, contact the branch right away.');
+        return true;
+    });
+    if (!$ok) {
+        throw new HttpError(422, 'That code is wrong or has expired. Check the text or request a new code.', ['code' => 'Wrong or expired code.']);
+    }
+    json_response(['ok' => true]);
+}
+
+/** PUT /api/auth/sms-updates — turns order text messages on or off. */
+function route_sms_updates(): void
+{
+    $user = require_login();
+    $on = bool_field(json_body(), 'enabled', true);
+    db()->prepare('UPDATE users SET sms_updates = ? WHERE id = ?')->execute([$on ? 1 : 0, $user['id']]);
+    json_response(['user' => load_user($user['id'])]);
 }

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, nameInput, type User } from "../lib/api";
 import { useAction, useResource } from "../lib/hooks";
 import { ROLE_LABELS } from "../lib/format";
-import { Alert, Avatar, Button, Input, Modal, NameFields, useToast } from "../ui/kit";
+import { Alert, Avatar, Button, Checkbox, Input, Modal, NameFields, useToast } from "../ui/kit";
 import { JobApplicationCard } from "./JobApplication";
 
 /** Profile + password + (customers) data-privacy account deletion. Shared by all roles. */
@@ -40,6 +40,7 @@ export function AccountPage({ user, onUser, onLogout }: { user: User; onUser: (u
       )}
       <ProfileForm user={user} onUser={onUser} />
       <PasswordForm />
+      <SmsUpdates user={user} onUser={onUser} />
       <div className="card">
         <h2 className="card-title">Session</h2>
         <div className="action-row">
@@ -77,6 +78,33 @@ function ProfileForm({ user, onUser }: { user: User; onUser: (u: User) => void }
       </div>
       <div><Button type="submit" busy={busy} icon="check">Save changes</Button></div>
     </form>
+  );
+}
+
+/** Order text messages on or off. Password-reset codes are always sent. */
+function SmsUpdates({ user, onUser }: { user: User; onUser: (u: User) => void }) {
+  const { busy, error, run } = useAction();
+  const toast = useToast();
+  if (user.role !== "customer") return null;
+  const on = user.sms_updates !== false;
+  return (
+    <div className="card form-stack">
+      <h2 className="card-title">Text messages</h2>
+      <p className="muted small">
+        We text {user.phone ? <strong>{user.phone}</strong> : "your mobile number"} when your water is on the way, if a delivery fails,
+        when a pick-up is ready, and about GCash payments. Password reset codes are always sent.
+      </p>
+      <Alert>{error}</Alert>
+      <Checkbox
+        checked={on}
+        label="Text me order updates"
+        onChange={async (v) => {
+          const r = await run(() => api.setSmsUpdates(v));
+          if (r) { onUser(r.user); toast(v ? "Order texts turned on" : "Order texts turned off"); }
+        }}
+      />
+      {busy && <p className="muted small">Saving…</p>}
+    </div>
   );
 }
 

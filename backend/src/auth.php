@@ -25,7 +25,7 @@ function start_session(): void
 function load_user(int $userId): ?array
 {
     $stmt = db()->prepare(
-        'SELECT id, full_name, first_name, middle_name, last_name, suffix, name_needs_review, email, phone, is_active FROM users WHERE id = ?'
+        'SELECT id, full_name, first_name, middle_name, last_name, suffix, name_needs_review, email, phone, sms_updates, is_active FROM users WHERE id = ?'
     );
     $stmt->execute([$userId]);
     $user = $stmt->fetch();
@@ -60,6 +60,7 @@ function load_user(int $userId): ?array
         'name_needs_review' => (bool) $user['name_needs_review'],
         'email' => $user['email'],
         'phone' => $user['phone'],
+        'sms_updates' => (bool) $user['sms_updates'],
         'role' => $role,
         'assignments' => array_map(static fn ($a) => [
             'branch_id' => $a['branch_id'] === null ? null : (int) $a['branch_id'],

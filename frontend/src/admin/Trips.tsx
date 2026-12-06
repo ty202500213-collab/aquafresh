@@ -2,8 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type CrewMember, type GallonStock, type TripCandidate, type TripDetail, type TripSummary } from "../lib/api";
 import { useAction, useResource } from "../lib/hooks";
 import {
-  DAMAGE_LABELS, FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, STATUS_LABELS, TRIP_STATUS_LABELS, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, addDays, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText,
-} from "../lib/format";
+  DAMAGE_LABELS, FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, STATUS_LABELS, TRIP_STATUS_LABELS, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, addDays, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText, plural } from "../lib/format";
 import { navigate, setQuery, useRoute } from "../lib/router";
 import { Icon } from "../ui/Icon";
 import {
@@ -92,7 +91,7 @@ function TripCard({ t, showBranch }: { t: TripSummary; showBranch: boolean }) {
       <div className="trip-card-top">
         <div>
           <strong>Trip {t.trip_no} · {t.truck_name}</strong>
-          <small>{t.departure_time ? fmtTime(t.departure_time) : "No time set"}{t.empties_qty ? ` · ${t.empties_qty} empties to swap` : ""}{showBranch && t.branch_name ? ` · ${t.branch_name}` : ""}</small>
+          <small>{t.departure_time ? fmtTime(t.departure_time) : "No time set"}{t.empties_qty ? ` · ${plural(t.empties_qty, "empty")} to swap` : ""}{showBranch && t.branch_name ? ` · ${t.branch_name}` : ""}</small>
         </div>
         <Badge tone={TRIP_STATUS_TONE[t.status]}>{TRIP_STATUS_LABELS[t.status]}</Badge>
       </div>
@@ -101,7 +100,7 @@ function TripCard({ t, showBranch }: { t: TripSummary; showBranch: boolean }) {
         <i className={t.over_capacity ? "over" : ""} style={{ width: `${pct}%` }} />
       </div>
       <div className="trip-card-meta">
-        <span>{t.stops_done + t.stops_failed}/{t.stops_count} stops{t.stops_failed ? ` · ${t.stops_failed} failed` : ""}</span>
+        <span>{t.stops_done + t.stops_failed}/{plural(t.stops_count, "stop")}{t.stops_failed ? ` · ${t.stops_failed} failed` : ""}</span>
         <span>{load}/{t.gallons_capacity} gal</span>
       </div>
       <RemitBadge t={t} />
@@ -133,7 +132,8 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
   const [branchId, setBranchId] = useState<number | null>(trip?.branch_id ?? preselectBranch ?? active?.id ?? (branches.length === 1 ? branches[0].id : null));
   const branch = branches.find((b) => b.id === branchId);
   const [form, setForm] = useState({
-    trip_date: trip?.trip_date ?? (defaultDate && defaultDate >= today() ? defaultDate : addDays(today(), 1)),
+    // Default to today while the branch is still open; after closing, plan for tomorrow.
+    trip_date: trip?.trip_date ?? (defaultDate && defaultDate >= today() ? defaultDate : today()),
     departure_time: trip?.departure_time ?? "",
     trip_type: trip?.trip_type ?? "mixed",
     truck_name: trip?.truck_name ?? "Truck 1",
@@ -168,8 +168,24 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
   }, [branchId, trip]);
 
   useEffect(() => {
-    if (branch && !trip && !form.departure_time) setForm((f) => ({ ...f, departure_time: branch.first_trip_time }));
-  }, [branch, trip, form.departure_time]);
+    if (!branch || trip) return;
+    const hhmm = (t: string) => t.slice(0, 5);
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    // Past closing time with no date chosen yet: move the default to tomorrow.
+    if (!defaultDate && form.trip_date === today() && nowTime >= hhmm(branch.close_time)) {
+      setForm((f) => ({ ...f, trip_date: addDays(today(), 1), departure_time: "" }));
+      return;
+    }
+    if (form.departure_time) return;
+    if (form.trip_date === today() && nowTime > hhmm(branch.first_trip_time)) {
+      // Later today: suggest the next quarter hour instead of a time that has already passed.
+      const d = new Date(Date.now() + 15 * 60000);
+      d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+      setForm((f) => ({ ...f, departure_time: d.toTimeString().slice(0, 5) }));
+    } else {
+      setForm((f) => ({ ...f, departure_time: branch.first_trip_time }));
+    }
+  }, [branch, trip, form.departure_time, form.trip_date, defaultDate]);
 
   const shown = (cands ?? []).filter((c) => !onlyDue || c.preferred_date <= form.trip_date || selected.includes(c.id));
   const sel = (cands ?? []).filter((c) => selected.includes(c.id));
@@ -198,7 +214,15 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
           </Select>
         )}
         <div className="grid-2">
-          {!trip && <Input label="Date" type="date" min={today()} value={form.trip_date} error={save.fields.trip_date} onChange={(e) => set("trip_date", e.target.value)} />}
+          {!trip && (
+            <div>
+              <Input label="Date" type="date" min={today()} value={form.trip_date} error={save.fields.trip_date} onChange={(e) => { set("trip_date", e.target.value); set("departure_time", ""); }} />
+              <div className="chip-row" style={{ marginTop: 6, display: "flex", gap: 6 }}>
+                <Button size="sm" variant={form.trip_date === today() ? "primary" : "secondary"} onClick={() => { set("trip_date", today()); set("departure_time", ""); }}>Today</Button>
+                <Button size="sm" variant={form.trip_date === addDays(today(), 1) ? "primary" : "secondary"} onClick={() => { set("trip_date", addDays(today(), 1)); set("departure_time", ""); }}>Tomorrow</Button>
+              </div>
+            </div>
+          )}
           <Input label="Departure" type="time" value={form.departure_time} error={save.fields.departure_time} onChange={(e) => set("departure_time", e.target.value)} />
         </div>
         <div className="grid-2">
@@ -276,7 +300,7 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
 // ------------------------------------------------------------------ detail
 
 export function TripPage({ id }: { id: number }) {
-  const { isManager } = useAdmin();
+  const { isManager, isOwner, user } = useAdmin();
   const trip = useResource(() => api.trip(id).then((r) => r.trip), [id], 20000);
   const [editOpen, setEditOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -316,7 +340,7 @@ export function TripPage({ id }: { id: number }) {
         <div>
           <span className="kicker">{t.branch.name.toUpperCase()} · {fmtDay(t.trip_date).toUpperCase()}</span>
           <h1>Trip {t.trip_no} · {t.truck_name}</h1>
-          <p className="muted">{t.departure_time ? `Leaves ${fmtTime(t.departure_time)} · ` : ""}{t.deliver_qty} full gallons out · {t.empties_qty} empties to swap</p>
+          <p className="muted">{t.departure_time ? `Leaves ${fmtTime(t.departure_time)} · ` : ""}{plural(t.deliver_qty, "full gallon")} out · {plural(t.empties_qty, "empty")} to swap</p>
         </div>
         <div className="head-actions">
           <Badge tone={TRIP_STATUS_TONE[t.status]}>{TRIP_STATUS_LABELS[t.status]}</Badge>
@@ -354,7 +378,9 @@ export function TripPage({ id }: { id: number }) {
             <Button icon="wallet" onClick={() => setRemitOpen(true)}>Receive cash · {peso(t.cash_collected)}</Button>
           )}
           {isManager && t.remittance && ["received", "discrepancy"].includes(t.remittance.status) && (
-            <Button icon="shield" variant={t.remittance.status === "discrepancy" ? "danger" : "primary"} onClick={() => setVerifyOpen(true)}>Verify remittance</Button>
+            t.remittance.received_by_id === user.id && !isOwner
+              ? <Badge tone="warn">Counted by you · another manager or the owner verifies it</Badge>
+              : <Button icon="shield" variant={t.remittance.status === "discrepancy" ? "danger" : "primary"} onClick={() => setVerifyOpen(true)}>Verify remittance</Button>
           )}
           {t.status === "completed" && !t.remittance && t.cash_collected === 0 && <Badge tone="neutral">No cash collected — nothing to remit</Badge>}
           {isManager && ["planned", "on_the_way"].includes(t.status) && <Button variant="secondary" icon="plus" onClick={() => setAddOpen(true)}>Add stops</Button>}

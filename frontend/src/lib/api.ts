@@ -51,6 +51,7 @@ export interface User extends PersonName {
   full_name: string;
   email: string | null;
   phone: string | null;
+  sms_updates?: boolean;
   role: Role;
   assignments: Assignment[];
 }
@@ -319,6 +320,7 @@ export interface RemittanceInfo {
   received_amount: number | null;
   difference: number | null;
   received_by: string | null;
+  received_by_id?: number | null;
   received_at: string | null;
   notes: string | null;
   verified_by: string | null;
@@ -744,6 +746,9 @@ export const api = {
   changePassword: (current_password: string, new_password: string) =>
     put<{ ok: true }>("/auth/password", { current_password, new_password }),
   deleteAccount: (password: string) => post<{ ok: true }>("/auth/delete-account", { password }),
+  forgotPassword: (login: string) => post<{ ok: true }>("/auth/forgot", { login }),
+  resetPassword: (login: string, code: string, new_password: string) => post<{ ok: true }>("/auth/reset", { login, code, new_password }),
+  setSmsUpdates: (enabled: boolean) => put<{ user: User }>("/auth/sms-updates", { enabled }),
 
   // catalogue
   products: () => get<{ products: Product[] }>("/products"),

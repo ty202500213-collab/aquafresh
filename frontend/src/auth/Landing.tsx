@@ -180,10 +180,13 @@ function AuthForm({ mode, onMode, onAuthed }: {
 }) {
   const [form, setForm] = useState({ login: "", password: "", ...nameInput(), email: "", phone: "", privacy_consent: false });
   const [showPw, setShowPw] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [notice, setNotice] = useState("");
   const { busy, error, fields, run, reset } = useAction();
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(reset, [mode, reset]);
+  useEffect(() => { setForgot(false); setNotice(""); }, [mode]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -204,6 +207,20 @@ function AuthForm({ mode, onMode, onAuthed }: {
     if (r) onAuthed(r.user);
   };
 
+  if (forgot) {
+    return (
+      <ForgotPassword
+        initialLogin={form.login}
+        onCancel={() => setForgot(false)}
+        onDone={(login) => {
+          setForm((f) => ({ ...f, login, password: "" }));
+          setNotice("Password changed. Log in with your new password.");
+          setForgot(false);
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <div className="auth-card-head">
@@ -220,6 +237,7 @@ function AuthForm({ mode, onMode, onAuthed }: {
       />
       <form className="form-stack" onSubmit={submit} noValidate>
         <Alert>{error && !Object.keys(fields).length ? error : ""}</Alert>
+        {mode === "login" && !error && <Alert tone="ok">{notice}</Alert>}
         {mode === "login" ? (
           <>
             <Input
@@ -230,6 +248,7 @@ function AuthForm({ mode, onMode, onAuthed }: {
               onChange={(e) => set("login", e.target.value)}
             />
             <PasswordInput value={form.password} onChange={(v) => set("password", v)} show={showPw} onToggle={() => setShowPw(!showPw)} autoComplete="current-password" />
+            <button type="button" className="link-btn forgot-link" onClick={() => { reset(); setNotice(""); setForgot(true); }}>Forgot password?</button>
           </>
         ) : (
           <>
@@ -284,14 +303,74 @@ function AuthForm({ mode, onMode, onAuthed }: {
   );
 }
 
-function PasswordInput({ value, onChange, show, onToggle, error, autoComplete, placeholder }: {
+/** Forgot password: text a 6-digit code to the account's mobile number, then set a new password with it. */
+function ForgotPassword({ initialLogin, onCancel, onDone }: { initialLogin: string; onCancel: () => void; onDone: (login: string) => void }) {
+  const [step, setStep] = useState<"ask" | "reset">("ask");
+  const [login, setLogin] = useState(initialLogin);
+  const [code, setCode] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [mismatch, setMismatch] = useState("");
+  const { busy, error, fields, run, reset } = useAction();
+
+  const ask = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const r = await run(() => api.forgotPassword(login.trim()));
+    if (r) { setStep("reset"); setCode(""); }
+  };
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (pw !== pw2) { setMismatch("The two passwords don't match."); return; }
+    setMismatch("");
+    const r = await run(() => api.resetPassword(login.trim(), code, pw));
+    if (r) onDone(login.trim());
+  };
+
+  return (
+    <>
+      <div className="auth-card-head">
+        <h2>Reset your password</h2>
+        <p>{step === "ask" ? "We'll text a 6-digit code to the mobile number on your account." : "Enter the code we texted you and choose a new password."}</p>
+      </div>
+      {step === "ask" ? (
+        <form className="form-stack" onSubmit={ask} noValidate>
+          <Alert>{error && !Object.keys(fields).length ? error : ""}</Alert>
+          <Input label="Email or mobile number" autoComplete="username" placeholder="you@email.com or 0917 123 4567"
+            value={login} error={fields.login} onChange={(e) => setLogin(e.target.value)} />
+          <Button type="submit" size="lg" block busy={busy} disabled={!login.trim()} iconRight="arrow">Text me a code</Button>
+          <button type="button" className="link-btn" onClick={onCancel}>Back to log in</button>
+        </form>
+      ) : (
+        <form className="form-stack" onSubmit={save} noValidate>
+          <Alert tone="info">If an account with a mobile number matches <strong>{login.trim()}</strong>, we texted it a code. It expires in 10 minutes.</Alert>
+          <Alert>{error && !Object.keys(fields).length ? error : ""}</Alert>
+          <Input label="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456"
+            value={code} error={fields.code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+          <PasswordInput label="New password" value={pw} onChange={setPw} show={showPw} onToggle={() => setShowPw(!showPw)}
+            autoComplete="new-password" error={fields.new_password} placeholder="At least 8 characters" />
+          <PasswordInput label="Confirm new password" value={pw2} onChange={setPw2} show={showPw} onToggle={() => setShowPw(!showPw)}
+            autoComplete="new-password" error={mismatch} />
+          <Button type="submit" size="lg" block busy={busy} disabled={code.length !== 6 || !pw || !pw2} icon="check">Save new password</Button>
+          <div className="forgot-row">
+            <button type="button" className="link-btn" disabled={busy} onClick={() => { reset(); void ask(); }}>Send a new code</button>
+            <button type="button" className="link-btn" onClick={onCancel}>Back to log in</button>
+          </div>
+          <p className="muted small">No text? Staff without a mobile number on file can ask their branch manager to set a new password.</p>
+        </form>
+      )}
+    </>
+  );
+}
+
+function PasswordInput({ value, onChange, show, onToggle, error, autoComplete, placeholder, label = "Password" }: {
   value: string; onChange: (v: string) => void; show: boolean; onToggle: () => void;
-  error?: string; autoComplete: string; placeholder?: string;
+  error?: string; autoComplete: string; placeholder?: string; label?: string;
 }) {
   return (
     <div className="pw-field">
       <Input
-        label="Password"
+        label={label}
         type={show ? "text" : "password"}
         autoComplete={autoComplete}
         placeholder={placeholder}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, nameInput, type Address, type ApiError, type Customer, type OrderDetail, type Product, type Quote } from "../lib/api";
 import { useAction, useDebounced, useResource } from "../lib/hooks";
-import { fmtDateTime, fmtPhone, peso } from "../lib/format";
+import { fmtDateTime, fmtPhone, peso, plural } from "../lib/format";
 import { navigate } from "../lib/router";
 import { BrandMark, Icon } from "../ui/Icon";
 import { Alert, Button, Checkbox, EmptyState, Input, Modal, NameFields, Segmented, Spinner, Stepper, Textarea, useToast } from "../ui/kit";
@@ -272,7 +272,7 @@ function CustomerPicker({ onPick }: { onPick: (c: Customer) => void }) {
         <div className="pick-list">
           {results.data?.map((c) => (
             <button key={c.id} type="button" className="pick-row" onClick={() => onPick(c)}>
-              <span><strong>{c.full_name}</strong><small>{fmtPhone(c.phone)}{c.orders_count ? ` · ${c.orders_count} orders` : ""}</small></span>
+              <span><strong>{c.full_name}</strong><small>{fmtPhone(c.phone)}{c.orders_count ? ` · ${plural(c.orders_count, "order")}` : ""}</small></span>
               <Icon name="chevron" size={16} />
             </button>
           ))}

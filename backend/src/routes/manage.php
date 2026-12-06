@@ -799,7 +799,7 @@ function route_reports_export(): void
     $scope = branch_scope_sql($user, 'o.branch_id', $p, query_int('branch_id'));
     $stmt = db()->prepare(
         'SELECT o.order_no, o.created_at, b.name AS branch, COALESCE(u.full_name, o.customer_name) AS customer, u.phone,
-                o.source, o.fulfillment, o.status, ' . items_text_sql() . ', o.subtotal, o.delivery_fee, o.total,
+                o.source, o.fulfillment, o.status, ' . items_text_sql() . ', o.subtotal, o.delivery_fee, o.express_fee, o.charges_total, o.total,
                 o.payment_method, o.payment_status, o.gcash_ref_no, o.completed_at
            FROM orders o JOIN branches b ON b.id = o.branch_id LEFT JOIN users u ON u.id = o.customer_id
           WHERE o.created_at BETWEEN ? AND ? ' . $scope . ' ORDER BY o.created_at'
@@ -811,11 +811,13 @@ function route_reports_export(): void
     $out = fopen('php://output', 'w');
     fwrite($out, "\xEF\xBB\xBF"); // UTF-8 BOM so Excel shows ₱ and ñ correctly
     fputcsv($out, ['Order no', 'Date', 'Branch', 'Customer', 'Phone', 'Source', 'Fulfillment', 'Status', 'Items', 'Gallons',
-        'Subtotal', 'Delivery fee', 'Total', 'Payment', 'Payment status', 'GCash ref', 'Completed at']);
+        'Subtotal', 'Delivery fee', 'Express fee', 'Charges', 'Total', 'Payment', 'Payment status', 'GCash ref', 'Completed at']);
     foreach ($stmt->fetchAll() as $r) {
-        fputcsv($out, [$r['order_no'], $r['created_at'], $r['branch'], $r['customer'], $r['phone'], $r['source'],
+        // Spaced like "0917 123 4567" so spreadsheet apps keep the leading 0 instead of reading a number.
+        $phone = $r['phone'] ? preg_replace('/^(\d{4})(\d{3})(\d{4})$/', '$1 $2 $3', $r['phone']) : null;
+        fputcsv($out, [$r['order_no'], $r['created_at'], $r['branch'], $r['customer'], $phone, $r['source'],
             $r['fulfillment'], ORDER_STATUS_LABELS[$r['status']], $r['items_text'], $r['gallons'], $r['subtotal'],
-            $r['delivery_fee'], $r['total'], PAYMENT_LABELS[$r['payment_method']], $r['payment_status'], $r['gcash_ref_no'],
+            $r['delivery_fee'], $r['express_fee'], $r['charges_total'], $r['total'], PAYMENT_LABELS[$r['payment_method']], $r['payment_status'], $r['gcash_ref_no'],
             $r['completed_at']]);
     }
     fclose($out);

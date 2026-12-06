@@ -1,6 +1,6 @@
 -- =====================================================================
 -- AquaFresh — Water Refilling Station Ordering & Delivery System
--- MySQL 8 / MariaDB 10.4+ (XAMPP)  ·  25 tables + seed data
+-- MySQL 8 / MariaDB 10.4+ (XAMPP)  ·  26 tables + seed data
 -- Import: MySQL Workbench > File > Open SQL Script > Run   (or: mysql -u root < schema.sql)
 -- WARNING: re-running this file DROPS and recreates the database.
 -- =====================================================================
@@ -50,6 +50,7 @@ CREATE TABLE users (
   phone               VARCHAR(20)  UNIQUE,
   password_hash       VARCHAR(255) NULL,          -- NULL = no login (helper, or phone-order customer)
   privacy_consent_at  DATETIME NULL,              -- Data Privacy Act consent
+  sms_updates         TINYINT(1) NOT NULL DEFAULT 1, -- 0 = no order text messages
   gallons_owed        INT NOT NULL DEFAULT 0,      -- refill gallons kept without returning an empty
   is_active           TINYINT(1) NOT NULL DEFAULT 1,
   last_login_at       DATETIME NULL,
@@ -442,6 +443,37 @@ CREATE TABLE staff_application_files (
   label           VARCHAR(60) NOT NULL,
   file_name       VARCHAR(255) NOT NULL,
   FOREIGN KEY (application_id) REFERENCES staff_applications(id) ON DELETE CASCADE
+);
+
+-- 21. TEXT MESSAGES (every SMS the system sends) -------------------------
+CREATE TABLE sms_messages (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  user_id       INT NULL,
+  order_id      INT NULL,
+  phone         VARCHAR(20)  NOT NULL,
+  purpose       ENUM('order_update','password_reset') NOT NULL,
+  body          VARCHAR(480) NOT NULL,              -- reset codes are stored masked
+  status        ENUM('queued','sent','logged','failed') NOT NULL DEFAULT 'queued',
+  provider_ref  VARCHAR(100) NULL,
+  error         VARCHAR(255) NULL,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sent_at       DATETIME NULL,
+  KEY idx_sms_created (created_at),
+  FOREIGN KEY (user_id)  REFERENCES users(id)  ON DELETE SET NULL,
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE SET NULL
+);
+
+-- 22. PASSWORD RESETS (one-time codes for "Forgot password") -------------
+CREATE TABLE password_resets (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  code_hash   VARCHAR(255) NOT NULL,                -- the 6-digit code, hashed like a password
+  expires_at  DATETIME NOT NULL,
+  attempts    INT NOT NULL DEFAULT 0,
+  used_at     DATETIME NULL,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_reset_user (user_id, created_at),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- =====================================================================

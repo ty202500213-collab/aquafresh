@@ -41,6 +41,28 @@ function Root() {
     });
   }, [boot, toast]);
 
+  // Pick up role changes made by someone else (e.g. a customer hired as staff) without a reload.
+  const role = user?.role;
+  useEffect(() => {
+    if (!role) return;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      api.me().then((r) => {
+        if (r.user && r.user.role !== role) {
+          setUser(r.user);
+          navigate("/", true);
+          toast(r.user.role === "customer" ? "Your account was updated." : "Welcome to the team! Your staff app is ready.", "info");
+        }
+      }).catch(() => undefined);
+    };
+    const id = window.setInterval(check, 60000);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", check);
+    };
+  }, [role, toast]);
+
   const logout = async () => {
     await api.logout().catch(() => undefined);
     setUser(null);

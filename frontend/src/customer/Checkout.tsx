@@ -239,7 +239,7 @@ export function Checkout({
                     <strong>Regular delivery · free</strong>
                     <small>
                       {branch
-                        ? `Goes out with your area's batch: when ${branch.dispatch_min_gallons} gallons are queued or by ${fmtTime(branch.dispatch_cutoff_time)}, whichever comes first.`
+                        ? `Goes out with your area's batch: when ${branch.dispatch_min_gallons} gallons are queued, by ${fmtTime(branch.dispatch_cutoff_time)}, or after ${branch.dispatch_max_wait_hours} h of waiting, whichever comes first.`
                         : "Goes out with your area's batch."}
                     </small>
                   </span>

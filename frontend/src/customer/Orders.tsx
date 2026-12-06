@@ -2,8 +2,7 @@ import { useState } from "react";
 import { api, type CartItem, type OrderDetail } from "../lib/api";
 import { useAction, useResource } from "../lib/hooks";
 import {
-  DAMAGE_LABELS, FAIL_LABELS, FULFILLMENT_LABELS, PAYMENT_LABELS, STATUS_ORDER, fmtDate, fmtDateTime, fmtDay, fmtPhone, fmtWhen, peso, stopEmpties, trackingSteps,
-} from "../lib/format";
+  DAMAGE_LABELS, FAIL_LABELS, FULFILLMENT_LABELS, PAYMENT_LABELS, STATUS_ORDER, fmtDate, fmtDateTime, fmtDay, fmtPhone, fmtWhen, peso, stopEmpties, trackingSteps, plural } from "../lib/format";
 import { navigate, useRoute } from "../lib/router";
 import { CUSTOMER_QUICK_REPLIES, ChatModal } from "../ui/Chat";
 import { Icon } from "../ui/Icon";
@@ -103,7 +102,18 @@ export function OrderDetailPage({ id, onReorder }: { id: number; onReorder: (ite
   const hasRefill = o.items.some((i) => i.needs_empty_return);
   const steps = trackingSteps(o.fulfillment, hasRefill);
   const current = statusRank(o.status, steps);
-  const historyFor = (status: string) => [...o.history].reverse().find((h) => h.status === status);
+  // Each step shows the event that first reached it in the current attempt. When an order falls
+  // back (e.g. a failed delivery returns it to Pending), later steps start over as "Waiting".
+  const rankOf = (status: string) => statusRank(status, steps);
+  let cycleStart = 0;
+  o.history.forEach((h, i) => {
+    if (i > 0 && rankOf(h.status) < rankOf(o.history[i - 1].status)) cycleStart = i;
+  });
+  const historyFor = (status: string) => {
+    if (status === steps[0]?.status) return o.history.find((h) => h.status === status);
+    if (rankOf(status) > current) return undefined;
+    return o.history.slice(cycleStart).find((h) => h.status === status);
+  };
 
   const doCancel = async () => {
     const r = await confirm({
@@ -148,8 +158,8 @@ export function OrderDetailPage({ id, onReorder }: { id: number; onReorder: (ite
         <button type="button" className="card chat-launch" onClick={() => setChatOpen(true)}>
           <span className="chat-launch-icon"><Icon name="message" /></span>
           <span className="chat-launch-text">
-            <strong>Message {o.status === "out_for_delivery" || o.stops.some((s) => s.trip_status === "on_the_way") ? "your driver" : "the branch"}</strong>
-            <small>Questions about this order? Chat with {o.branch.name}.</small>
+            <strong>Message {o.status === "out_for_delivery" ? "your driver" : "the branch"}</strong>
+            <small>{o.status === "out_for_delivery" ? `Your driver and ${o.branch.name} will see your message.` : `Questions about this order? Chat with ${o.branch.name}.`}</small>
           </span>
           {!!o.unread_messages && <i className="badge-dot static">{o.unread_messages}</i>}
           <Icon name="chevron" size={18} />
@@ -234,7 +244,7 @@ export function OrderDetailPage({ id, onReorder }: { id: number; onReorder: (ite
                 <small>
                   {s.done_at && fmtDateTime(s.done_at)}
                   {s.failed_reason && ` · ${FAIL_LABELS[s.failed_reason]}`}
-                  {s.status === "done" && stopEmpties(s) > 0 && ` · ${s.empties_collected} of ${stopEmpties(s)} empties swapped`}
+                  {s.status === "done" && stopEmpties(s) > 0 && ` · ${s.empties_collected} of ${plural(stopEmpties(s), "empty")} swapped`}
                   {s.status === "done" && s.empties_damaged > 0 && ` · ${s.empties_damaged} damaged${s.damage_reason ? ` (${DAMAGE_LABELS[s.damage_reason].toLowerCase()})` : ""}`}
                 </small>
               </div>

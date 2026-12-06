@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type DamageReason, type FailReason, type TripDetail, type TripStop } from "../lib/api";
 import { useAction } from "../lib/hooks";
-import { DAMAGE_LABELS, FAIL_LABELS, peso, stopEmpties } from "../lib/format";
+import { DAMAGE_LABELS, FAIL_LABELS, peso, stopEmpties, plural } from "../lib/format";
 import { Alert, Button, Input, Modal, PhotoInput, Stepper, Textarea, compressImage } from "../ui/kit";
 
 type Fees = TripDetail["fees"];
@@ -60,7 +60,7 @@ function DoneModal({ stop, fees, onClose, onSaved }: { stop: TripStop; fees: Fee
 
   const submit = async () => {
     if (short && !notes.trim()) {
-      setNoteError(`Explain why only ${empties} of ${expected} empties were swapped.`);
+      setNoteError(`Explain why only ${empties} of ${plural(expected, "empty")} ${empties === 1 ? "was" : "were"} swapped.`);
       return;
     }
     const form = new FormData();

@@ -3,8 +3,7 @@ import { api, type OrderDetail, type OrderStatus } from "../lib/api";
 import { useAction, useDebounced, useResource } from "../lib/hooks";
 import {
   DAMAGE_LABELS, FAIL_LABELS, FULFILLMENT_LABELS, PAYMENT_LABELS, PAYMENT_SHORT, SOURCE_LABELS, STATUS_LABELS, fmtDateTime, fmtDay, fmtPhone,
-  gallonsOwedText, peso, stopEmpties, stopLabel, telLink, timeAgo,
-} from "../lib/format";
+  gallonsOwedText, peso, stopEmpties, stopLabel, telLink, timeAgo, plural } from "../lib/format";
 import { navigate, setQuery, useRoute } from "../lib/router";
 import { Icon } from "../ui/Icon";
 import {
@@ -220,7 +219,7 @@ export function AdminOrderPage({ id }: { id: number }) {
                   <strong>{peso(c.amount)}</strong>
                 </div>
               ))}
-              <div className="summary-total"><span>Total · {o.items.reduce((s, i) => s + i.qty, 0)} gallons</span><strong>{peso(o.total)}</strong></div>
+              <div className="summary-total"><span>Total · {plural(o.items.reduce((s, i) => s + i.qty, 0), "gallon")}</span><strong>{peso(o.total)}</strong></div>
             </div>
             {o.is_express && <Alert tone="info" icon="truck">Express order — dispatch it without waiting for a full truck.</Alert>}
             {o.notes && <Alert tone="info" icon="message">Customer note: {o.notes}</Alert>}
@@ -265,7 +264,7 @@ export function AdminOrderPage({ id }: { id: number }) {
                     <strong>{stopLabel(s)} · {s.trip_label}</strong>
                     <small>
                       {s.status === "pending" ? "Waiting" : s.status === "done" ? `Done ${s.done_at ? fmtDateTime(s.done_at) : ""}` : `Failed: ${s.failed_reason ? FAIL_LABELS[s.failed_reason] : ""}`}
-                      {s.status === "done" && stopEmpties(s) > 0 && ` · ${s.empties_collected} of ${stopEmpties(s)} empties swapped${s.empties_collected < stopEmpties(s) ? ` (${stopEmpties(s) - s.empties_collected} short)` : ""}`}
+                      {s.status === "done" && stopEmpties(s) > 0 && ` · ${s.empties_collected} of ${plural(stopEmpties(s), "empty")} swapped${s.empties_collected < stopEmpties(s) ? ` (${stopEmpties(s) - s.empties_collected} short)` : ""}`}
                       {s.status === "done" && s.empties_damaged > 0 && ` · ${s.empties_damaged} damaged${s.damage_reason ? ` (${DAMAGE_LABELS[s.damage_reason].toLowerCase()})` : ""}`}
                       {s.cash_collected > 0 && ` · ${peso(s.cash_collected)} collected`}
                       {s.notes && ` · ${s.notes}`}

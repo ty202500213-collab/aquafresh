@@ -13,6 +13,7 @@ require __DIR__ . '/../src/http.php';
 require __DIR__ . '/../src/db.php';
 require __DIR__ . '/../src/auth.php';
 require __DIR__ . '/../src/domain.php';
+require __DIR__ . '/../src/sms.php';
 require __DIR__ . '/../src/routes/auth.php';
 require __DIR__ . '/../src/routes/catalog.php';
 require __DIR__ . '/../src/routes/customer.php';
@@ -53,6 +54,9 @@ $r->add('GET', '/api/auth/me', 'route_me');
 $r->add('PUT', '/api/auth/profile', 'route_update_profile');
 $r->add('PUT', '/api/auth/password', 'route_change_password');
 $r->add('POST', '/api/auth/delete-account', 'route_delete_account');
+$r->add('POST', '/api/auth/forgot', 'route_forgot_password');
+$r->add('POST', '/api/auth/reset', 'route_reset_password');
+$r->add('PUT', '/api/auth/sms-updates', 'route_sms_updates');
 
 // Public catalogue
 $r->add('GET', '/api/products', 'route_products');

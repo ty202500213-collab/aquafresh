@@ -4,6 +4,7 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 backend/uploads/
+backend/storage/
 
 # DB dumps hold real user data
 database/backup_*.sql

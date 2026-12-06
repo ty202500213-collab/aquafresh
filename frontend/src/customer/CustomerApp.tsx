@@ -32,8 +32,8 @@ export function CustomerApp({ user, onUser, onLogout }: { user: User; onUser: (u
   const { segments } = useRoute();
   const page = segments[0] ?? "";
   const [cart, setCart] = useState<Cart>(() => loadCart(user.id));
-  const products = useResource(() => api.products().then((r) => r.products), []);
-  const branches = useResource(() => api.branches().then((r) => r.branches), []);
+  const products = useResource(() => api.products().then((r) => r.products), [], 120000);
+  const branches = useResource(() => api.branches().then((r) => r.branches), [], 120000);
   const addresses = useResource(() => api.addresses().then((r) => r.addresses), []);
   const { unread, refresh: refreshUnread } = useUnreadCount();
 
@@ -306,8 +306,8 @@ function ShopPage({
               <>
                 <strong>Delivered in batches per barangay</strong>
                 <p>
-                  The truck leaves when {branch.dispatch_min_gallons} gallons are queued for your area or by {fmtTime(branch.dispatch_cutoff_time)},
-                  whichever comes first. Need it sooner? Choose Express ({peso(branch.express_fee, true)}) at checkout.
+                  The truck leaves when {branch.dispatch_min_gallons} gallons are queued for your area, by {fmtTime(branch.dispatch_cutoff_time)},
+                  or after {branch.dispatch_max_wait_hours} h of waiting, whichever comes first. Need it sooner? Choose Express ({peso(branch.express_fee, true)}) at checkout.
                 </p>
               </>
             ) : (

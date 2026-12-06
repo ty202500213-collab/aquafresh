@@ -56,10 +56,10 @@ export function GallonPoolSection({ branchId }: { branchId: number | null }) {
                 {short ? <Badge tone="bad">Short for trips</Badge> : <Badge tone="ok">Ready</Badge>}
               </div>
               <div className="pool-counts four">
-                <div className="pc filled"><span>Filled</span><strong>{p.filled}</strong><small>ready to deliver</small></div>
-                <div className="pc empty"><span>Empty</span><strong>{p.empty}</strong><small>to refill</small></div>
-                <div className="pc customers"><span>With customers</span><strong>{Math.max(0, p.with_customers)}</strong><small>not returned yet</small></div>
-                <div className="pc damaged"><span>Damaged</span><strong>{p.damaged}</strong><small>out of use</small></div>
+                <div className="pc filled"><Icon name="gallonFull" size={30} className="pc-icon" /><span>Filled</span><strong>{p.filled}</strong><small>ready to deliver</small></div>
+                <div className="pc empty"><Icon name="gallonEmpty" size={30} className="pc-icon" /><span>Empty</span><strong>{p.empty}</strong><small>to refill</small></div>
+                <div className="pc customers"><Icon name="gallonOut" size={30} className="pc-icon" /><span>With customers</span><strong>{Math.max(0, p.with_customers)}</strong><small>not returned yet</small></div>
+                <div className="pc damaged"><Icon name="gallonCracked" size={30} className="pc-icon" /><span>Damaged</span><strong>{p.damaged}</strong><small>out of use</small></div>
               </div>
               <div className="pool-meta">
                 <span><Icon name="truck" size={15} /> {p.on_trucks} on trucks now</span>

@@ -120,6 +120,7 @@ function remittance_payload(array $r): array
         'received_amount' => $num($r['received_amount']),
         'difference' => $num($r['difference']),
         'received_by' => $r['received_by_name'] ?? null,
+        'received_by_id' => isset($r['received_by']) ? (int) $r['received_by'] : null,
         'received_at' => $r['received_at'],
         'notes' => $r['notes'],
         'verified_by' => $r['verified_by_name'] ?? null,
@@ -744,6 +745,8 @@ function mark_out_for_delivery(array $o, int $empties, string $note, int $by): v
                 ? 'Your water is on the way! Please have ' . $empties . ' empty gallon' . ($empties > 1 ? 's' : '') . ' ready to swap.'
                 : 'Your water is on the way!',
             (int) $o['id']);
+        sms_customer((int) $o['customer_id'], 'Order ' . $o['order_no'] . ' is on the way!'
+            . ($empties > 0 ? ' Please have ' . $empties . ' empty gallon' . ($empties > 1 ? 's' : '') . ' ready to swap.' : ''), (int) $o['id']);
     }
 }
 
@@ -914,6 +917,8 @@ function complete_stop(int $stopId, array $user, bool $done, array $body): int
             $labels = ['not_home' => 'Nobody was home', 'wrong_address' => 'Address could not be found',
                 'refused' => 'Customer refused the order', 'other' => $notes];
             revert_order_after_stop($o, $stop['stop_type'], $labels[$reason] . '. We will reschedule.', $user['id']);
+            sms_customer($o['customer_id'] ? (int) $o['customer_id'] : null,
+                'We could not deliver order ' . $o['order_no'] . ' (' . $labels[$reason] . '). We will reschedule it. Questions? Message the branch in the app.', (int) $o['id']);
             notify_branch_staff((int) $t['branch_id'], 'Failed stop · ' . $o['order_no'], $labels[$reason], (int) $o['id'], (int) $t['id']);
         }
         return (int) $t['id'];
@@ -1064,6 +1069,11 @@ function route_verify_remittance(int $id): void
         }
         if ($r['status'] === 'discrepancy' && !$notes) {
             throw new HttpError(422, 'Explain how the difference was settled.', ['notes' => 'Required for a discrepancy.']);
+        }
+        // Two people handle every remittance: whoever counted the cash can't also verify it
+        // (the owner can, for branches with a single manager).
+        if ((int) $r['received_by'] === (int) $user['id'] && $user['role'] !== 'owner') {
+            throw new HttpError(409, 'You counted this cash, so another manager or the owner has to verify it.');
         }
         db()->prepare("UPDATE remittances SET status = 'verified', verified_by = ?, verified_at = NOW(), verify_notes = ? WHERE id = ?")
             ->execute([$user['id'], $notes, $r['id']]);

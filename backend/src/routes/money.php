@@ -201,16 +201,19 @@ function route_close_day(): void
             throw new HttpError(422, sprintf('The drawer should have ₱%s. Explain the difference.', number_format($s['expected_cash'], 2)),
                 ['notes' => 'Explain the difference.']);
         }
-        $exists = db()->prepare('SELECT reviewed_at FROM cash_closings WHERE branch_id = ? AND closing_date = ? FOR UPDATE');
+        $exists = db()->prepare('SELECT reviewed_at, expected_cash FROM cash_closings WHERE branch_id = ? AND closing_date = ? FOR UPDATE');
         $exists->execute([$branchId, $date]);
         $row = $exists->fetch();
-        if ($row && $row['reviewed_at'] !== null) {
+        // A reviewed day stays locked unless more cash came in after it was closed (e.g. a late
+        // remittance). Then the manager re-closes it and it goes back to the owner for review.
+        if ($row && $row['reviewed_at'] !== null && abs((float) $row['expected_cash'] - $s['expected_cash']) < 0.01) {
             throw new HttpError(409, 'This day was already reviewed by the owner.');
         }
         if ($row) {
-            // Re-closing (e.g. a late remittance came in) replaces the counts until the owner reviews.
+            // Re-closing replaces the counts and clears any earlier review.
             db()->prepare(
-                'UPDATE cash_closings SET expected_cash = ?, counted_cash = ?, gcash_total = ?, unremitted_cash = ?, notes = ?, closed_by = ?, closed_at = NOW()
+                'UPDATE cash_closings SET expected_cash = ?, counted_cash = ?, gcash_total = ?, unremitted_cash = ?, notes = ?, closed_by = ?, closed_at = NOW(),
+                        reviewed_by = NULL, reviewed_at = NULL, review_notes = NULL
                   WHERE branch_id = ? AND closing_date = ?'
             )->execute([$s['expected_cash'], money($counted), $s['gcash'], $s['unremitted_cash'], $notes, $user['id'], $branchId, $date]);
         } else {

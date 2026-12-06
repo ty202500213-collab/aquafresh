@@ -1,6 +1,6 @@
 import { api } from "../lib/api";
 import { useResource } from "../lib/hooks";
-import { ROLE_LABELS, SOURCE_LABELS, TRIP_STATUS_LABELS, TRIP_STATUS_TONE, firstName, fmtDay, fmtTime, peso, timeAgo } from "../lib/format";
+import { ROLE_LABELS, SOURCE_LABELS, TRIP_STATUS_LABELS, TRIP_STATUS_TONE, firstName, fmtDay, fmtTime, peso, timeAgo, plural } from "../lib/format";
 import { navigate } from "../lib/router";
 import { Icon, type IconName } from "../ui/Icon";
 import { Alert, Badge, Button, EmptyState, LoadError, Spinner, StatusBadge } from "../ui/kit";
@@ -75,7 +75,7 @@ export function Dashboard() {
                   <p className="muted small">{peso(d.data.sales_7d.reduce((s, x) => s + x.sales, 0))} total</p>
                 </div>
               </div>
-              <BarChart data={d.data.sales_7d.map((x) => ({ label: fmtDay(x.date).split(",")[0], value: x.sales, sub: `${x.orders} orders` }))} />
+              <BarChart data={d.data.sales_7d.map((x) => ({ label: fmtDay(x.date).split(",")[0], value: x.sales, sub: plural(x.orders, "order") }))} />
             </section>
 
             <section className="card">
@@ -92,7 +92,7 @@ export function Dashboard() {
                       <div className="mini-icon"><Icon name="truck" size={18} /></div>
                       <div>
                         <strong>Trip {t.trip_no} · {t.truck_name}</strong>
-                        <small>{t.departure_time ? fmtTime(t.departure_time) : ""} · {t.driver?.full_name ?? "No driver"} · {t.stops_done + t.stops_failed}/{t.stops_count} stops</small>
+                        <small>{t.departure_time ? fmtTime(t.departure_time) : ""} · {t.driver?.full_name ?? "No driver"} · {t.stops_done + t.stops_failed}/{plural(t.stops_count, "stop")}</small>
                       </div>
                       <Badge tone={TRIP_STATUS_TONE[t.status]}>{TRIP_STATUS_LABELS[t.status]}</Badge>
                     </a>

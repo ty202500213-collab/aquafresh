@@ -3,8 +3,7 @@ import { api, type FailReason, type RemitStatus } from "../lib/api";
 import { useDebounced, useResource } from "../lib/hooks";
 import {
   FAIL_LABELS, FULFILLMENT_LABELS, PAYMENT_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, SOURCE_LABELS, STATUS_LABELS, addDays, fmtDate,
-  fmtDateTime, fmtDay, fmtPhone, peso, timeAgo, today,
-} from "../lib/format";
+  fmtDateTime, fmtDay, fmtPhone, peso, timeAgo, today, plural } from "../lib/format";
 import { Icon } from "../ui/Icon";
 import { Badge, EmptyState, LoadError, Pager, PaymentBadge, Spinner, Stars, StatusBadge } from "../ui/kit";
 import { BarChart } from "./Dashboard";
@@ -63,22 +62,22 @@ export function Reports() {
           <div className="kpi-grid">
             <Stat label="Gross sales" value={peso(r.data.totals.sales)} note={`${r.data.totals.orders} orders · avg ${peso(r.data.totals.avg_order)}`} />
             <Stat label="Collected" value={peso(r.data.totals.collected)} note={`${peso(r.data.totals.sales - r.data.totals.collected)} still unpaid`} />
-            <Stat label="Delivery fees" value={peso(r.data.totals.delivery_fees)} note={`${r.data.totals.customers} customers`} />
+            <Stat label="Delivery fees" value={peso(r.data.totals.delivery_fees)} note={plural(r.data.totals.customers, "customer")} />
             <Stat label="Delivery success" value={r.data.delivery.success_rate === null ? "—" : `${r.data.delivery.success_rate}%`} note={`${r.data.delivery.stops_done} done · ${r.data.delivery.stops_failed} failed`} />
           </div>
 
           <section className="card">
             <h2 className="card-title">Daily sales</h2>
             {!r.data.daily.length ? <p className="muted">No sales in this period.</p> : (
-              <BarChart data={fillDays(r.data.from, r.data.to, r.data.daily).map((d) => ({ label: fmtDay(d.date).replace(/^\w+, /, ""), value: d.sales, sub: `${d.orders} orders` }))} />
+              <BarChart data={fillDays(r.data.from, r.data.to, r.data.daily).map((d) => ({ label: fmtDay(d.date).replace(/^\w+, /, ""), value: d.sales, sub: plural(d.orders, "order") }))} />
             )}
           </section>
 
           <div className="report-grid">
-            <Breakdown title="By product" rows={r.data.by_product.map((x) => ({ label: x.key, value: x.sales, sub: `${x.qty} units` }))} />
-            <Breakdown title="By source" rows={r.data.by_source.map((x) => ({ label: SOURCE_LABELS[x.key as keyof typeof SOURCE_LABELS] ?? x.key, value: x.sales, sub: `${x.orders} orders` }))} />
-            <Breakdown title="By payment" rows={r.data.by_payment.map((x) => ({ label: PAYMENT_LABELS[x.key as keyof typeof PAYMENT_LABELS] ?? x.key, value: x.sales, sub: `${x.orders} orders` }))} />
-            {branchId === null && <Breakdown title="By branch" rows={r.data.by_branch.map((x) => ({ label: x.key, value: x.sales, sub: `${x.orders} orders` }))} />}
+            <Breakdown title="By product" rows={r.data.by_product.map((x) => ({ label: x.key, value: x.sales, sub: plural(x.qty, "unit") }))} />
+            <Breakdown title="By source" rows={r.data.by_source.map((x) => ({ label: SOURCE_LABELS[x.key as keyof typeof SOURCE_LABELS] ?? x.key, value: x.sales, sub: plural(x.orders, "order") }))} />
+            <Breakdown title="By payment" rows={r.data.by_payment.map((x) => ({ label: PAYMENT_LABELS[x.key as keyof typeof PAYMENT_LABELS] ?? x.key, value: x.sales, sub: plural(x.orders, "order") }))} />
+            {branchId === null && <Breakdown title="By branch" rows={r.data.by_branch.map((x) => ({ label: x.key, value: x.sales, sub: plural(x.orders, "order") }))} />}
           </div>
 
           <div className="report-grid">
@@ -129,7 +128,7 @@ export function Reports() {
                 <div className="mini-list">
                   {r.data.top_customers.map((c, i) => (
                     <div key={i} className="mini-row">
-                      <div><strong>{c.full_name}</strong><small>{fmtPhone(c.phone)} · {c.orders} orders</small></div>
+                      <div><strong>{c.full_name}</strong><small>{fmtPhone(c.phone)} · {plural(c.orders, "order")}</small></div>
                       <strong>{peso(c.sales)}</strong>
                     </div>
                   ))}

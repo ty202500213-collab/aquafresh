@@ -3,8 +3,7 @@ import { api, type Notification, type TripDetail, type TripStop, type User } fro
 import { CREW_QUICK_REPLIES, ChatModal } from "../ui/Chat";
 import { useAction, useResource, useUnreadCount } from "../lib/hooks";
 import {
-  FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, ROLE_LABELS, TRIP_STATUS_LABELS, gallonsOwedText, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, firstName, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText,
-} from "../lib/format";
+  FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, ROLE_LABELS, TRIP_STATUS_LABELS, gallonsOwedText, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, firstName, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText, plural } from "../lib/format";
 import { navigate, useRoute } from "../lib/router";
 import { BrandMark, Icon } from "../ui/Icon";
 import { Alert, Badge, Button, EmptiesBadge, EmptyState, IconButton, Input, LoadError, Modal, NotificationList, Spinner, Textarea, useConfirm, useToast } from "../ui/kit";
@@ -64,8 +63,8 @@ function TripList({ user }: { user: User }) {
                 </div>
                 <div className="driver-progress"><i style={{ width: `${t.stops_count ? (done / t.stops_count) * 100 : 0}%` }} /></div>
                 <div className="dtc-meta">
-                  <span>{done}/{t.stops_count} stops</span>
-                  <span>{t.deliver_qty} full · {t.empties_qty} empties to swap</span>
+                  <span>{done}/{plural(t.stops_count, "stop")}</span>
+                  <span>{t.deliver_qty} full · {plural(t.empties_qty, "empty")} to swap</span>
                   {t.cash_collected > 0 && <span>{peso(t.cash_collected)} cash</span>}
                   {t.status === "completed" && t.cash_collected > 0 && (!t.remittance
                     ? <Badge tone="warn">Hand over cash</Badge>
@@ -199,7 +198,7 @@ function DriverTrip({ id, userId }: { id: number; userId: number }) {
         <div className="driver-progress"><i style={{ width: `${t.stops.length ? (done / t.stops.length) * 100 : 0}%` }} /></div>
         <div className="driver-totals">
           <span><Icon name="cash" size={15} /> {peso(t.cash_collected)} collected</span>
-          <span><Icon name="droplet" size={15} /> {t.deliver_qty} full to deliver · {t.empties_qty} empties to take back</span>
+          <span><Icon name="droplet" size={15} /> {t.deliver_qty} full to deliver · {plural(t.empties_qty, "empty")} to take back</span>
         </div>
       </div>
 
@@ -213,7 +212,11 @@ function DriverTrip({ id, userId }: { id: number; userId: number }) {
             const early = t.trip_date > today();
             const ok = await confirm(early
               ? { title: `This trip is planned for ${fmtDay(t.trip_date)}`, message: "Start it today instead? It will move to today's date.", confirmLabel: "Start today" }
-              : { title: "Start this trip now?", confirmLabel: "Start trip" });
+              : {
+                  title: "Start this trip now?",
+                  message: `You're taking ${plural(t.deliver_qty, "full gallon")} for ${plural(t.stops_count, "stop")}. Customers will be told you're on the way.`,
+                  confirmLabel: "Start trip",
+                });
             if (ok) await run(() => api.driverStart(t.id, early), "Trip started. Drive safe!");
           }}>Start trip</Button>
         </div>
@@ -236,11 +239,11 @@ function DriverTrip({ id, userId }: { id: number; userId: number }) {
           </div>
           <div className="delivery-summary">
             {current.stop_type === "collect_empty" ? (
-              <div><span>COLLECT</span><strong>{current.qty} empties</strong></div>
+              <div><span>COLLECT</span><strong>{plural(current.qty, "empty")}</strong></div>
             ) : (
               <>
                 <div><span>HAND OVER</span><strong>{current.qty} full</strong></div>
-                <div><span>TAKE BACK</span><strong>{stopEmpties(current) ? `${stopEmpties(current)} empties` : "None"}</strong></div>
+                <div><span>TAKE BACK</span><strong>{stopEmpties(current) ? plural(stopEmpties(current), "empty") : "None"}</strong></div>
               </>
             )}
             <div><span>ITEMS</span><strong>{current.order.items_text}</strong></div>

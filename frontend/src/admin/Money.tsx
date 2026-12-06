@@ -14,6 +14,7 @@ export function CashClosingPage() {
   const { isOwner, branches, setBranchId } = useAdmin();
   const branch = useActiveBranch();
   const [date, setDate] = useState(today());
+  const [ver, setVer] = useState(0); // bumps after a save so the closings list refreshes
 
   return (
     <div className="page">
@@ -36,15 +37,15 @@ export function CashClosingPage() {
             <button type="button" className={`chip ${date === today() ? "active" : ""}`} onClick={() => setDate(today())}>Today</button>
             <button type="button" className={`chip ${date === addDays(today(), -1) ? "active" : ""}`} onClick={() => setDate(addDays(today(), -1))}>Yesterday</button>
           </div>
-          <DayClosing branchId={branch.id} date={date} />
+          <DayClosing branchId={branch.id} date={date} onSaved={() => setVer((v) => v + 1)} />
         </>
       )}
-      <ClosingHistory isOwner={isOwner} />
+      <ClosingHistory isOwner={isOwner} ver={ver} />
     </div>
   );
 }
 
-function DayClosing({ branchId, date }: { branchId: number; date: string }) {
+function DayClosing({ branchId, date, onSaved }: { branchId: number; date: string; onSaved?: () => void }) {
   const data = useResource(() => api.cashClosing(branchId, date), [branchId, date]);
   const [counted, setCounted] = useState("");
   const [notes, setNotes] = useState("");
@@ -56,6 +57,23 @@ function DayClosing({ branchId, date }: { branchId: number; date: string }) {
   const { summary: s, closing: c } = data.data;
   const countedNum = parseFloat(counted);
   const diff = Number.isFinite(countedNum) ? countedNum - s.expected_cash : 0;
+  // Cash that arrived after the day was closed (e.g. a late remittance) makes the closing out of date.
+  const stale = !!c && Math.abs(c.expected_cash - s.expected_cash) >= 0.01;
+  const cashLines = s.lines.filter((l) => l.payment_method !== "gcash");
+  const gcashLines = s.lines.filter((l) => l.payment_method === "gcash");
+  const lineRows = (lines: typeof s.lines) => (
+    <div className="table">
+      <div className="tr th"><span>Time</span><span>What</span><span>By</span><span className="num">Amount</span></div>
+      {lines.map((l) => (
+        <div key={l.id} className="tr">
+          <span data-label="Time">{fmtDateTime(l.created_at)}</span>
+          <span data-label="What">{l.action_label}<small>{l.details}</small></span>
+          <span data-label="By">{l.by ?? "—"}</span>
+          <span data-label="Amount" className="num"><strong>{peso(l.amount ?? 0)}</strong></span>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
     <div className="detail-grid">
@@ -78,27 +96,26 @@ function DayClosing({ branchId, date }: { branchId: number; date: string }) {
 
         <section className="card">
           <h2 className="card-title">What went into the drawer</h2>
-          {!s.lines.length ? <p className="muted">No cash or GCash recorded on this day.</p> : (
-            <div className="table">
-              <div className="tr th"><span>Time</span><span>What</span><span>By</span><span className="num">Amount</span></div>
-              {s.lines.map((l) => (
-                <div key={l.id} className="tr">
-                  <span data-label="Time">{fmtDateTime(l.created_at)}</span>
-                  <span data-label="What">{l.action_label}{l.payment_method === "gcash" && <Badge tone="info">GCash</Badge>}<small>{l.details}</small></span>
-                  <span data-label="By">{l.by ?? "—"}</span>
-                  <span data-label="Amount" className="num"><strong>{peso(l.amount ?? 0)}</strong></span>
-                </div>
-              ))}
-            </div>
-          )}
+          {!cashLines.length ? <p className="muted">No cash recorded on this day.</p> : lineRows(cashLines)}
         </section>
+        {gcashLines.length > 0 && (
+          <section className="card">
+            <h2 className="card-title">GCash payments (not in the drawer)</h2>
+            {lineRows(gcashLines)}
+          </section>
+        )}
       </div>
 
       <aside className="detail-side">
         <section className="card">
           <h2 className="card-title">Close the day</h2>
           {c ? <ClosingSummaryBox c={c} /> : <p className="muted small">Not closed yet.</p>}
-          {(!c || !c.reviewed_at) && (
+          {stale && c && (
+            <Alert tone="warn">
+              {peso(s.expected_cash - c.expected_cash)} more cash came in after this day was closed. Count the drawer again and update the closing{c.reviewed_at ? " — the owner will need to review it again" : ""}.
+            </Alert>
+          )}
+          {(!c || !c.reviewed_at || stale) && (
             <div className="form-stack">
               <Alert>{save.error && !Object.keys(save.fields).length ? save.error : ""}</Alert>
               <Input label="Cash you counted (₱)" inputMode="decimal" value={counted} error={save.fields.counted_cash}
@@ -112,6 +129,7 @@ function DayClosing({ branchId, date }: { branchId: number; date: string }) {
                   setCounted("");
                   setNotes("");
                   toast(c ? "Closing updated" : "Day closed");
+                  onSaved?.();
                 }
               }}>{c ? "Update closing" : "Close the day"}</Button>
             </div>
@@ -139,12 +157,12 @@ function ClosingSummaryBox({ c }: { c: CashClosing }) {
   );
 }
 
-function ClosingHistory({ isOwner }: { isOwner: boolean }) {
+function ClosingHistory({ isOwner, ver = 0 }: { isOwner: boolean; ver?: number }) {
   const { branchId } = useAdmin();
   const [reviewed, setReviewed] = useState(isOwner ? "0" : "");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const list = useResource(() => api.closings({ branch_id: branchId, reviewed, page, page_size: pageSize }), [branchId, reviewed, page, pageSize]);
+  const list = useResource(() => api.closings({ branch_id: branchId, reviewed, page, page_size: pageSize }), [branchId, reviewed, page, pageSize, ver]);
   const [reviewing, setReviewing] = useState<CashClosing | null>(null);
   return (
     <section className="card">

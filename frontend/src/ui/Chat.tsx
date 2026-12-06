@@ -140,7 +140,7 @@ export function ChatPanel({
                   {!m.mine && !grouped && (
                     <span className="chat-sender">
                       {m.sender_name}
-                      {m.sender_role !== "customer" && <em> · {ROLE_LABELS[m.sender_role]}</em>}
+                      <em> · {m.sender_role === "customer" ? "Customer" : ROLE_LABELS[m.sender_role]}</em>
                     </span>
                   )}
                   <p>{m.body}</p>
