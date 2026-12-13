@@ -150,6 +150,7 @@ $r->add('GET', '/api/admin/gallons', 'route_gallons');
 $r->add('POST', '/api/admin/gallons/adjust', 'route_gallons_adjust');
 $r->add('GET', '/api/admin/reports', 'route_reports');
 $r->add('GET', '/api/admin/reports/export', 'route_reports_export');
+$r->add('GET', '/api/admin/overview', 'route_owner_overview');
 $r->add('GET', '/api/admin/feedback', 'route_feedback_list');
 
 // Driver / crew

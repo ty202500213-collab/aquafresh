@@ -35,7 +35,7 @@ export function BranchesPage() {
                 <small>{fmtPhone(b.contact_number)} · GCash {b.gcash_number ? fmtPhone(b.gcash_number) : "not set"}</small>
                 <small>Open {fmtTime(b.open_time)}–{fmtTime(b.close_time)} · First trip {fmtTime(b.first_trip_time)} · Delivers within {b.delivery_radius_km} km</small>
                 <small>
-                  Truck leaves at {b.dispatch_min_gallons} gal or {fmtTime(b.dispatch_cutoff_time)}
+                  Leaves at {b.dispatch_min_gallons} gal or {fmtTime(b.dispatch_cutoff_time)}
                   {b.dispatch_max_wait_hours ? ` or after ${b.dispatch_max_wait_hours} h wait` : ""}
                 </small>
                 <small>Express {peso(b.express_fee)} · Damaged gallon {peso(b.damage_penalty)} · Unreturned gallon {b.gallon_charge ? peso(b.gallon_charge) : "not charged"}</small>
@@ -146,9 +146,9 @@ function BranchModal({ branch, canAll, onClose, onSaved }: { branch: Branch | nu
         <Input label="First trip" type="time" value={f.first_trip_time} error={fe.first_trip_time} onChange={(e) => set("first_trip_time", e.target.value)} hint="Default departure time for new trips" />
 
         <h3 className="form-section">Dispatch</h3>
-        <p className="muted small">Orders wait in a queue per barangay. The truck leaves when the first of these is reached.</p>
+        <p className="muted small">Orders wait in a queue per barangay. A delivery leaves when the first of these is reached.</p>
         <div className="grid-3">
-          <Input label="Truck minimum (gallons)" inputMode="numeric" value={f.dispatch_min_gallons} error={fe.dispatch_min_gallons} onChange={(e) => set("dispatch_min_gallons", e.target.value.replace(/\D/g, ""))} />
+          <Input label="Minimum load (gallons)" inputMode="numeric" value={f.dispatch_min_gallons} error={fe.dispatch_min_gallons} onChange={(e) => set("dispatch_min_gallons", e.target.value.replace(/\D/g, ""))} />
           <Input label="Daily cutoff" type="time" value={f.dispatch_cutoff_time} error={fe.dispatch_cutoff_time} onChange={(e) => set("dispatch_cutoff_time", e.target.value)} />
           <Input label="Max wait (hours)" inputMode="numeric" value={f.dispatch_max_wait_hours} error={fe.dispatch_max_wait_hours} onChange={(e) => set("dispatch_max_wait_hours", e.target.value.replace(/\D/g, ""))} hint="0 = no limit" />
         </div>

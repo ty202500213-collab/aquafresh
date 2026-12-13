@@ -249,7 +249,7 @@ export function Checkout({
                   <span className="choice-icon"><Icon name="clock" /></span>
                   <span className="choice-text">
                     <strong>Express{branch ? ` · +${peso(branch.express_fee, true)}` : ""}</strong>
-                    <small>The truck comes for you without waiting for a full batch. Good for small orders.</small>
+                    <small>We come to you without waiting for a full batch. Good for small orders.</small>
                   </span>
                 </label>
               </div>

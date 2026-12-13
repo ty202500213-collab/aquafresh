@@ -155,7 +155,7 @@ export function Landing({ onAuthed }: { onAuthed: (u: User) => void }) {
             <div>
               <h3>Same-day delivery in batches</h3>
               <p>
-                The truck leaves for your area once {branches[0]?.dispatch_min_gallons ?? 60} gallons are queued or by{" "}
+                Delivery to your area leaves once {branches[0]?.dispatch_min_gallons ?? 60} gallons are queued or by{" "}
                 {branches[0] ? fmtTime(branches[0].dispatch_cutoff_time) : "2:00 PM"}, whichever comes first. In a hurry? Choose Express or pick up at the station.
               </p>
             </div>

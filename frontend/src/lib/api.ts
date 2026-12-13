@@ -337,6 +337,7 @@ export interface TripSummary {
   label: string;
   departure_time: string | null;
   trip_type: "collection" | "delivery" | "mixed";
+  vehicle_type: VehicleType;
   truck_name: string;
   gallons_capacity: number;
   status: TripStatus;
@@ -506,6 +507,40 @@ export interface InventoryMovement {
   note: string | null;
   by: string | null;
   created_at: string;
+}
+
+export type VehicleType = "truck" | "tricycle";
+
+export interface OverviewBranch {
+  id: number;
+  name: string;
+  is_active: boolean;
+  sales: number;
+  orders: number;
+  prev_sales: number;
+  prev_orders: number;
+  stops_done: number;
+  stops_failed: number;
+  success_rate: number | null;
+  gallons_delivered: number;
+  rating_avg: number | null;
+  rating_count: number;
+  pending: number;
+  to_verify: number;
+  remittances_to_verify: number;
+  gallons: { filled: number; empty: number; damaged: number };
+  daily: number[];
+}
+
+export interface Overview {
+  days: 7 | 30 | 90;
+  from: string;
+  to: string;
+  prev_from: string;
+  prev_to: string;
+  dates: string[];
+  customers: { new: number; active: number };
+  branches: OverviewBranch[];
 }
 
 export interface Dashboard {
@@ -861,6 +896,7 @@ export const api = {
   adjustGallons: (body: { branch_id: number; action: GallonAction; qty?: number; from?: "filled" | "empty"; filled?: number; empty?: number; damaged?: number; note?: string }) =>
     post<GallonData>("/admin/gallons/adjust", body),
   reports: (params: Params) => get<Report>(`/admin/reports${qs(params)}`),
+  overview: (days: number) => get<Overview>(`/admin/overview${qs({ days })}`),
   reportsExportUrl: (params: Params) => `/api/admin/reports/export${qs(params)}`,
   feedbackList: (params: Params) => get<Paged<"feedback", Feedback> & { average: number }>(`/admin/feedback${qs(params)}`),
 

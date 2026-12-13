@@ -1217,3 +1217,55 @@ a.mini-row:hover { background: var(--surface-2); }
 .file-icon { height: 140px; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; align-content: center; gap: 4px; color: var(--brand-700); }
 .file-chip { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 14px; }
 .file-chip span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ------------------------------------------------------------- owner overview */
+.overview { display: grid; gap: 14px; margin: 18px 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.overview .card + .card { margin-top: 0; }
+.overview-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 10px 16px; }
+.overview-head .card-title { font-size: 20px; margin-bottom: 2px; }
+
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 4px 0 6px; font-size: 13.5px; }
+.chart-legend li { display: flex; align-items: center; gap: 7px; }
+.chart-legend i, .chart-tip-row i, .branch-name i { flex: none; width: 14px; height: 3px; border-radius: 2px; }
+.chart-legend span { color: var(--ink-2); font-weight: 600; }
+.chart-legend strong { color: var(--ink); }
+.chart-empty { padding: 40px 0; text-align: center; }
+
+.line-chart { position: relative; width: 100%; }
+.line-chart svg { display: block; overflow: visible; touch-action: pan-y; }
+.line-chart svg:focus-visible { outline-offset: 4px; }
+.line-chart .grid { stroke: var(--line-2); stroke-width: 1; }
+.line-chart .axis { fill: var(--muted); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.line-chart .series { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.line-chart .marker { stroke: var(--surface); stroke-width: 2; }
+.line-chart .crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.line-chart .hit { fill: transparent; cursor: crosshair; }
+
+.chart-tip { position: absolute; top: 4px; transform: translateX(12px); min-width: 190px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); font-size: 13px; pointer-events: none; z-index: 2; }
+.chart-tip.left { transform: translateX(calc(-100% - 12px)); }
+.chart-tip > strong { display: block; margin-bottom: 4px; }
+.chart-tip-row { display: flex; align-items: center; gap: 7px; padding: 1px 0; }
+.chart-tip-row span { flex: 1; color: var(--ink-2); }
+.chart-tip-row b { font-variant-numeric: tabular-nums; }
+.chart-tip-row.total { margin-top: 4px; padding-top: 5px; border-top: 1px solid var(--line-2); }
+
+.overview-table .branch-name { display: inline-flex; align-items: center; gap: 8px; }
+.overview-table .attention { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+.overview-table .rating-inline { display: inline-flex; align-items: center; gap: 4px; }
+.overview-table .rating-inline svg { color: var(--warn); }
+@media (min-width: 760px) {
+  .overview-table .tr { grid-template-columns: 1.4fr 1.1fr 0.7fr 1.1fr 0.8fr 1fr 1.4fr; grid-auto-flow: row; }
+}
+.overview-head .segmented button { white-space: nowrap; }
+@media (min-width: 760px) { .overview-table .tr > .num { padding-right: 14px; } }
+@media (max-width: 759px) {
+  /* phone: label on the left, value with its note stacked on the right */
+  .overview-table .tr > span[data-label]:not(:first-child) { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; justify-items: end; align-items: start; }
+  .overview-table .tr > span[data-label]:not(:first-child)::before { grid-row: 1 / span 2; justify-self: start; }
+  .overview-table .tr > span.attention { display: flex; justify-content: flex-end; }
+  .overview-table .tr > span.attention::before { margin-right: auto; }
+}
+
+/* trip vehicle icon next to the trip name */
+.trip-vehicle { display: inline-flex; align-items: center; gap: 6px; }
+.trip-vehicle svg { flex: none; color: var(--brand); }

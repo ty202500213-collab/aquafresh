@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export type IconName =
   | "bell" | "home" | "orders" | "pin" | "user" | "users" | "minus" | "plus" | "arrow" | "back" | "check"
-  | "clock" | "truck" | "chevron" | "chevronDown" | "droplet" | "shield" | "x" | "menu" | "search"
+  | "clock" | "truck" | "tricycle" | "chevron" | "chevronDown" | "droplet" | "shield" | "x" | "menu" | "search"
   | "phone" | "message" | "navigation" | "camera" | "alert" | "box" | "chart" | "store" | "settings"
   | "logout" | "edit" | "trash" | "cash" | "wallet" | "calendar" | "refresh" | "star" | "download"
   | "location" | "list" | "up" | "down" | "info" | "receipt" | "map"
@@ -24,6 +24,7 @@ const P: Record<IconName, ReactNode> = {
   back: (<><path d="M19 12H5" /><path d="m10 7-5 5 5 5" /></>),
   check: <path d="m5 12 4 4L19 6" />,
   clock: (<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>),
+  tricycle: (<><path d="M3 8.5 5 5h7l1.5 3.5M3 8.5h10.5V15H3zM13.5 11H17l2.5 4M6.5 15h7" /><circle cx="6" cy="17.5" r="2" /><circle cx="18.5" cy="17.5" r="2" /></>),
   truck: (<><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7z" /><circle cx="7" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></>),
   chevron: <path d="m9 18 6-6-6-6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,

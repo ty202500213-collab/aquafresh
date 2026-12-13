@@ -791,6 +791,125 @@ function route_reports(): void
 }
 
 /** GET /api/admin/reports/export — CSV of orders in range (opens in Excel). */
+/**
+ * Owner's business overview: the chosen period (7, 30 or 90 days ending today) compared with the
+ * same number of days just before it, per branch, plus each branch's daily sales for the trend chart.
+ */
+function route_owner_overview(): void
+{
+    require_role('owner');
+    $days = query_int('days');
+    $days = in_array($days, [7, 30, 90], true) ? $days : 30;
+    $to = date('Y-m-d');
+    $from = date('Y-m-d', strtotime('-' . ($days - 1) . ' day'));
+    $prevFrom = date('Y-m-d', strtotime('-' . (2 * $days - 1) . ' day'));
+    $prevTo = date('Y-m-d', strtotime("-$days day"));
+    $cur = [$from . ' 00:00:00', $to . ' 23:59:59'];
+    $prev = [$prevFrom . ' 00:00:00', $prevTo . ' 23:59:59'];
+
+    $all = static function (string $sql, array $p = []): array {
+        $stmt = db()->prepare($sql);
+        $stmt->execute($p);
+        return $stmt->fetchAll();
+    };
+    $byBranch = static function (array $rows): array {
+        $out = [];
+        foreach ($rows as $r) {
+            $out[(int) $r['branch_id']] = $r;
+        }
+        return $out;
+    };
+
+    $salesSql = "SELECT o.branch_id, COUNT(*) AS orders, COALESCE(SUM(o.total), 0) AS sales
+                   FROM orders o WHERE o.status <> 'cancelled' AND o.created_at BETWEEN ? AND ? GROUP BY o.branch_id";
+    $sales = $byBranch($all($salesSql, $cur));
+    $prevSales = $byBranch($all($salesSql, $prev));
+    $stops = $byBranch($all(
+        "SELECT t.branch_id, COUNT(CASE WHEN s.status = 'done' THEN 1 END) AS done,
+                COUNT(CASE WHEN s.status = 'failed' THEN 1 END) AS failed,
+                COALESCE(SUM(CASE WHEN s.status = 'done' AND s.stop_type = 'deliver_full' THEN s.qty END), 0) AS gallons
+           FROM trip_stops s JOIN trips t ON t.id = s.trip_id
+          WHERE s.done_at BETWEEN ? AND ? GROUP BY t.branch_id", $cur));
+    $ratings = $byBranch($all(
+        "SELECT o.branch_id, COUNT(*) AS n, AVG(f.rating) AS avg FROM feedback f JOIN orders o ON o.id = f.order_id
+          WHERE f.created_at BETWEEN ? AND ? GROUP BY o.branch_id", $cur));
+    // Things waiting on someone right now (not tied to the period).
+    $open = $byBranch($all(
+        "SELECT o.branch_id,
+                COUNT(CASE WHEN o.status = 'pending' THEN 1 END) AS pending,
+                COUNT(CASE WHEN o.payment_status = 'for_verification' AND o.status <> 'cancelled' THEN 1 END) AS to_verify
+           FROM orders o GROUP BY o.branch_id"));
+    $remit = $byBranch($all(
+        "SELECT t.branch_id, COUNT(*) AS n FROM remittances r JOIN trips t ON t.id = r.trip_id
+          WHERE r.status IN ('received','discrepancy') GROUP BY t.branch_id"));
+    $gallons = $byBranch($all('SELECT branch_id, filled, empty, damaged FROM branch_gallons'));
+
+    $daily = [];
+    foreach ($all(
+        "SELECT o.branch_id, DATE(o.created_at) AS d, SUM(o.total) AS sales FROM orders o
+          WHERE o.status <> 'cancelled' AND o.created_at BETWEEN ? AND ? GROUP BY o.branch_id, DATE(o.created_at)", $cur) as $r) {
+        $daily[(int) $r['branch_id']][$r['d']] = money($r['sales']);
+    }
+    $dates = [];
+    for ($i = $days - 1; $i >= 0; $i--) {
+        $dates[] = date('Y-m-d', strtotime("-$i day"));
+    }
+
+    // Active branches, plus any closed branch that still sold something in the period.
+    $branches = [];
+    foreach ($all('SELECT id, name, is_active FROM branches ORDER BY id') as $b) {
+        $id = (int) $b['id'];
+        if (!(int) $b['is_active'] && !isset($sales[$id])) {
+            continue;
+        }
+        $done = (int) ($stops[$id]['done'] ?? 0);
+        $failed = (int) ($stops[$id]['failed'] ?? 0);
+        $branches[] = [
+            'id' => $id,
+            'name' => $b['name'],
+            'is_active' => (bool) (int) $b['is_active'],
+            'sales' => money($sales[$id]['sales'] ?? 0),
+            'orders' => (int) ($sales[$id]['orders'] ?? 0),
+            'prev_sales' => money($prevSales[$id]['sales'] ?? 0),
+            'prev_orders' => (int) ($prevSales[$id]['orders'] ?? 0),
+            'stops_done' => $done,
+            'stops_failed' => $failed,
+            'success_rate' => $done + $failed ? (int) round($done * 100 / ($done + $failed)) : null,
+            'gallons_delivered' => (int) ($stops[$id]['gallons'] ?? 0),
+            'rating_avg' => isset($ratings[$id]) ? round((float) $ratings[$id]['avg'], 1) : null,
+            'rating_count' => (int) ($ratings[$id]['n'] ?? 0),
+            'pending' => (int) ($open[$id]['pending'] ?? 0),
+            'to_verify' => (int) ($open[$id]['to_verify'] ?? 0),
+            'remittances_to_verify' => (int) ($remit[$id]['n'] ?? 0),
+            'gallons' => [
+                'filled' => (int) ($gallons[$id]['filled'] ?? 0),
+                'empty' => (int) ($gallons[$id]['empty'] ?? 0),
+                'damaged' => (int) ($gallons[$id]['damaged'] ?? 0),
+            ],
+            'daily' => array_map(static fn ($d) => $daily[$id][$d] ?? 0.0, $dates),
+        ];
+    }
+
+    $newCustomers = $all(
+        "SELECT COUNT(*) AS n FROM (SELECT o.customer_id, MIN(o.created_at) AS first_at FROM orders o
+          WHERE o.customer_id IS NOT NULL AND o.status <> 'cancelled' GROUP BY o.customer_id) f
+          WHERE f.first_at BETWEEN ? AND ?", $cur)[0]['n'];
+    $activeCustomers = $all(
+        "SELECT COUNT(DISTINCT o.customer_id) AS n FROM orders o
+          WHERE o.customer_id IS NOT NULL AND o.status <> 'cancelled' AND o.created_at BETWEEN ? AND ?", $cur)[0]['n'];
+
+    json_response([
+        'days' => $days,
+        'from' => $from,
+        'to' => $to,
+        'prev_from' => $prevFrom,
+        'prev_to' => $prevTo,
+        'dates' => $dates,
+        'customers' => ['new' => (int) $newCustomers, 'active' => (int) $activeCustomers],
+        'branches' => $branches,
+    ]);
+}
+
 function route_reports_export(): void
 {
     $user = require_manager();

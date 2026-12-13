@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, type CrewMember, type GallonStock, type TripCandidate, type TripDetail, type TripSummary } from "../lib/api";
+import { api, type CrewMember, type GallonStock, type TripCandidate, type TripDetail, type TripSummary, type VehicleType } from "../lib/api";
 import { useAction, useResource } from "../lib/hooks";
 import {
-  DAMAGE_LABELS, FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, STATUS_LABELS, TRIP_STATUS_LABELS, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, addDays, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText, plural } from "../lib/format";
+  DAMAGE_LABELS, FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, STATUS_LABELS, TRIP_STATUS_LABELS, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, addDays, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText, plural, VEHICLE_LABELS, VEHICLE_CAPACITY } from "../lib/format";
 import { navigate, setQuery, useRoute } from "../lib/router";
 import { Icon } from "../ui/Icon";
 import {
-  Alert, Badge, Button, Checkbox, EmptiesBadge, EmptyState, Input, KeyValue, LoadError, Modal, Select, Spinner, Textarea, useConfirm, useToast, Avatar,
+  Alert, Badge, Button, Checkbox, EmptiesBadge, EmptyState, Input, KeyValue, LoadError, Modal, Select, Segmented, Spinner, Textarea, useConfirm, useToast, Avatar,
 } from "../ui/kit";
 import { RouteMap } from "../ui/Map";
 import { useActiveBranch, useAdmin } from "./AdminApp";
@@ -36,7 +36,7 @@ export function Trips() {
         <div>
           <span className="kicker">DISPATCH</span>
           <h1>Trips</h1>
-          <p className="muted">Plan truckloads, assign crew and follow each stop.</p>
+          <p className="muted">Plan each load on a truck or tricycle, assign crew and follow each stop.</p>
         </div>
         {isManager && <div className="head-actions"><Button icon="plus" onClick={() => setQuery({ new: 1 })}>Plan a trip</Button></div>}
       </div>
@@ -90,7 +90,7 @@ function TripCard({ t, showBranch }: { t: TripSummary; showBranch: boolean }) {
     <a href={`#/trips/${t.id}`} className="trip-card">
       <div className="trip-card-top">
         <div>
-          <strong>Trip {t.trip_no} · {t.truck_name}</strong>
+          <strong className="trip-vehicle"><Icon name={t.vehicle_type} size={17} /> Trip {t.trip_no} · {t.truck_name}</strong>
           <small>{t.departure_time ? fmtTime(t.departure_time) : "No time set"}{t.empties_qty ? ` · ${plural(t.empties_qty, "empty")} to swap` : ""}{showBranch && t.branch_name ? ` · ${t.branch_name}` : ""}</small>
         </div>
         <Badge tone={TRIP_STATUS_TONE[t.status]}>{TRIP_STATUS_LABELS[t.status]}</Badge>
@@ -136,9 +136,22 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
     trip_date: trip?.trip_date ?? (defaultDate && defaultDate >= today() ? defaultDate : today()),
     departure_time: trip?.departure_time ?? "",
     trip_type: trip?.trip_type ?? "mixed",
+    vehicle_type: trip?.vehicle_type ?? ("truck" as VehicleType),
     truck_name: trip?.truck_name ?? "Truck 1",
     gallons_capacity: String(trip?.gallons_capacity ?? 50),
     driver_id: String(trip?.driver?.id ?? ""),
+  });
+  const pickVehicle = (v: VehicleType) => setForm((f) => {
+    const was = f.vehicle_type;
+    const name = f.truck_name.trim();
+    const defaultName = name === "" || new RegExp(`^${VEHICLE_LABELS[was]} \\d+$`, "i").test(name);
+    const defaultCap = f.gallons_capacity === "" || Number(f.gallons_capacity) === VEHICLE_CAPACITY[was];
+    return {
+      ...f,
+      vehicle_type: v,
+      truck_name: defaultName ? `${VEHICLE_LABELS[v]} ${name.match(/\d+$/)?.[0] ?? 1}` : f.truck_name,
+      gallons_capacity: defaultCap ? String(VEHICLE_CAPACITY[v]) : f.gallons_capacity,
+    };
   });
   const [helpers, setHelpers] = useState<number[]>(trip?.crew.filter((c) => c.role === "helper").map((c) => c.id) ?? []);
   const [selected, setSelected] = useState<number[]>(preselectOrders);
@@ -225,8 +238,15 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
           )}
           <Input label="Departure" type="time" value={form.departure_time} error={save.fields.departure_time} onChange={(e) => set("departure_time", e.target.value)} />
         </div>
+        <div className="field">
+          <span className="field-label">Vehicle</span>
+          <Segmented value={form.vehicle_type} onChange={pickVehicle} options={[
+            { value: "truck", label: "Truck", icon: "truck" },
+            { value: "tricycle", label: "Tricycle", icon: "tricycle" },
+          ]} />
+        </div>
         <div className="grid-2">
-          <Input label="Truck" value={form.truck_name} error={save.fields.truck_name} onChange={(e) => set("truck_name", e.target.value)} />
+          <Input label="Vehicle name or plate" value={form.truck_name} error={save.fields.truck_name} onChange={(e) => set("truck_name", e.target.value)} />
           <Input label="Capacity (gallons)" inputMode="numeric" value={form.gallons_capacity} error={save.fields.gallons_capacity} onChange={(e) => set("gallons_capacity", e.target.value.replace(/\D/g, ""))} />
         </div>
         <div className="grid-2">
@@ -265,7 +285,7 @@ function TripFormModal({ trip, onClose, onSaved, preselectOrders = [], preselect
               <div className="capacity"><i className={load > cap ? "over" : ""} style={{ width: `${Math.min(100, (load / Math.max(1, cap)) * 100)}%` }} /></div>
               <span>Full gallons {deliver} / {cap} · Empties to swap {swap}</span>
             </div>
-            {load > cap && <Alert tone="warn">This load is over the truck's {cap}-gallon capacity. Split it into another trip or raise the capacity.</Alert>}
+            {load > cap && <Alert tone="warn">This load is over the {VEHICLE_LABELS[form.vehicle_type].toLowerCase()}'s {cap}-gallon capacity. Split it into another trip or raise the capacity.</Alert>}
             {stock && swap > stock.filled && (
               <Alert tone="warn">
                 The swaps need {swap} filled gallons but the branch has only {stock.filled} ready
@@ -340,7 +360,7 @@ export function TripPage({ id }: { id: number }) {
         <div>
           <span className="kicker">{t.branch.name.toUpperCase()} · {fmtDay(t.trip_date).toUpperCase()}</span>
           <h1>Trip {t.trip_no} · {t.truck_name}</h1>
-          <p className="muted">{t.departure_time ? `Leaves ${fmtTime(t.departure_time)} · ` : ""}{plural(t.deliver_qty, "full gallon")} out · {plural(t.empties_qty, "empty")} to swap</p>
+          <p className="muted">{VEHICLE_LABELS[t.vehicle_type]} · {t.departure_time ? `Leaves ${fmtTime(t.departure_time)} · ` : ""}{plural(t.deliver_qty, "full gallon")} out · {plural(t.empties_qty, "empty")} to swap</p>
         </div>
         <div className="head-actions">
           <Badge tone={TRIP_STATUS_TONE[t.status]}>{TRIP_STATUS_LABELS[t.status]}</Badge>
@@ -354,7 +374,7 @@ export function TripPage({ id }: { id: number }) {
           <div><span>Cash collected</span><strong>{peso(t.cash_collected)}</strong></div>
           <div><span>Started</span><strong>{t.started_at ? fmtDateTime(t.started_at) : "—"}</strong></div>
         </div>
-        {t.over_capacity && <Alert tone="warn">Over capacity: {t.deliver_qty} full gallons on a {t.gallons_capacity}-gallon truck.</Alert>}
+        {t.over_capacity && <Alert tone="warn">Over capacity: {t.deliver_qty} full gallons on a {t.gallons_capacity}-gallon {VEHICLE_LABELS[t.vehicle_type].toLowerCase()}.</Alert>}
         {t.status === "planned" && t.pool_qty > 0 && (
           t.pool_qty > t.gallon_stock.filled ? (
             <Alert tone="warn">

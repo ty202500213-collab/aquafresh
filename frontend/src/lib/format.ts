@@ -122,6 +122,10 @@ export const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   paid: "Paid",
 };
 
+export const VEHICLE_LABELS = { truck: "Truck", tricycle: "Tricycle" } as const;
+/** Usual load when a vehicle is picked; the manager can still change it per trip. */
+export const VEHICLE_CAPACITY = { truck: 50, tricycle: 12 } as const;
+
 export const SOURCE_LABELS = { online: "Online", phone: "Phone", walk_in: "Walk-in" } as const;
 export const FULFILLMENT_LABELS = { delivery: "Delivery", pickup: "Pick-up", walk_in: "Walk-in" } as const;
 

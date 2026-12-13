@@ -1,5 +1,5 @@
-// Dispatch queue: delivery orders waiting for a truck, grouped by barangay. A batch is ready when it
-// reaches the branch's truck minimum, has an express order, or hits the cutoff / max wait.
+// Dispatch queue: delivery orders waiting for a vehicle, grouped by barangay. A batch is ready when it
+// reaches the branch's minimum load, has an express order, or hits the cutoff / max wait.
 import { api, type Branch, type DispatchGroup } from "../lib/api";
 import { useResource } from "../lib/hooks";
 import { PAYMENT_SHORT, fmtTime, fmtWhen, peso, timeAgo, today } from "../lib/format";
@@ -10,7 +10,7 @@ import { useAdmin } from "./AdminApp";
 
 const READY_TEXT: Record<NonNullable<DispatchGroup["ready_reason"]>, string> = {
   express: "Express order",
-  full: "Truck minimum reached",
+  full: "Minimum load reached",
   cutoff: "Cutoff reached",
   max_wait: "Waited the maximum time",
 };
@@ -25,7 +25,7 @@ export function Dispatch() {
         <div>
           <span className="kicker">DISPATCH QUEUE</span>
           <h1>Dispatch</h1>
-          <p className="muted">Orders wait here per barangay. Send a truck when a batch is ready — or anytime with Force dispatch.</p>
+          <p className="muted">Orders wait here per barangay. Send it out when a batch is ready — or anytime with Force dispatch.</p>
         </div>
       </div>
       {data.loading && !data.data ? <Spinner /> : data.error || !data.data ? <LoadError error={data.error} onRetry={data.reload} /> : (
@@ -34,7 +34,7 @@ export function Dispatch() {
             <div className="section-head">
               <h2>{branch.name}</h2>
               <p className="muted small">
-                Truck leaves at {branch.dispatch_min_gallons} gallons, or by {fmtTime(branch.dispatch_cutoff_time)}
+                Leaves at {branch.dispatch_min_gallons} gallons, or by {fmtTime(branch.dispatch_cutoff_time)}
                 {branch.dispatch_max_wait_hours ? `, or after ${branch.dispatch_max_wait_hours} h of waiting` : ""} — whichever comes first.
                 {isManager && <> <a className="link" href="#/branches">Change</a></>}
               </p>
@@ -97,7 +97,7 @@ function BatchCard({ g, branch, canDispatch }: { g: DispatchGroup; branch: Branc
           {g.ready ? "Dispatch batch" : "Force dispatch"}
         </Button>
       )}
-      {!canDispatch && <p className="muted small"><Icon name="info" size={14} /> A branch manager sends the truck.</p>}
+      {!canDispatch && <p className="muted small"><Icon name="info" size={14} /> A branch manager sends it out.</p>}
     </article>
   );
 }

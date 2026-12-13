@@ -1,4 +1,4 @@
-// Shared refill containers per branch: Filled -> truck -> customer (swap) -> Empty -> Refill -> Filled.
+// Shared refill containers per branch: Filled -> vehicle -> customer (swap) -> Empty -> Refill -> Filled.
 import { useState } from "react";
 import { api, type GallonAction, type GallonPool } from "../lib/api";
 import { useAction, useResource } from "../lib/hooks";
@@ -10,7 +10,7 @@ type Data = Awaited<ReturnType<typeof api.gallons>>;
 
 const KIND_FILTERS: { value: string; label: string }[] = [
   { value: "", label: "All movements" },
-  { value: "load", label: "Loaded on truck" },
+  { value: "load", label: "Loaded for delivery" },
   { value: "swap", label: "Delivered & swapped" },
   { value: "return_full", label: "Returned full" },
   { value: "refill", label: "Refilled" },

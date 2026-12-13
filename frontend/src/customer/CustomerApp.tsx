@@ -306,7 +306,7 @@ function ShopPage({
               <>
                 <strong>Delivered in batches per barangay</strong>
                 <p>
-                  The truck leaves when {branch.dispatch_min_gallons} gallons are queued for your area, by {fmtTime(branch.dispatch_cutoff_time)},
+                  Delivery leaves when {branch.dispatch_min_gallons} gallons are queued for your area, by {fmtTime(branch.dispatch_cutoff_time)},
                   or after {branch.dispatch_max_wait_hours} h of waiting, whichever comes first. Need it sooner? Choose Express ({peso(branch.express_fee, true)}) at checkout.
                 </p>
               </>

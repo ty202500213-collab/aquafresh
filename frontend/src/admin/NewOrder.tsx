@@ -189,7 +189,7 @@ function PhoneOrder({ products }: { products: Product[] }) {
             ]} />
             {fulfillment === "delivery" && (
               <Checkbox
-                label={<>Express delivery{quote ? ` (+${peso(quote.branch.express_fee)})` : ""} <small className="muted">— goes out without waiting for a full truck</small></>}
+                label={<>Express delivery{quote ? ` (+${peso(quote.branch.express_fee)})` : ""} <small className="muted">— goes out without waiting for a full load</small></>}
                 checked={express}
                 onChange={setExpress}
               />

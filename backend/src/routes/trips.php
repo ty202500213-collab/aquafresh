@@ -66,6 +66,7 @@ function trip_summary(array $t): array
         'label' => 'Trip ' . $t['trip_no'] . ' · ' . date('M j', strtotime($t['trip_date'])),
         'departure_time' => $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null,
         'trip_type' => $t['trip_type'],
+        'vehicle_type' => $t['vehicle_type'] ?? 'truck',
         'truck_name' => $t['truck_name'],
         'gallons_capacity' => (int) $t['gallons_capacity'],
         'status' => $t['status'],
@@ -378,11 +379,15 @@ function validate_trip_fields(array $body, int $branchId): array
     $errors = [];
     $truck = mb_substr(str_field($body, 'truck_name'), 0, 50);
     if ($truck === '') {
-        $errors['truck_name'] = 'Enter the truck name or plate.';
+        $errors['truck_name'] = 'Enter the vehicle name or plate.';
     }
     $capacity = int_field($body, 'gallons_capacity', 50);
     if ($capacity < 1 || $capacity > 1000) {
         $errors['gallons_capacity'] = 'Capacity must be between 1 and 1000 gallons.';
+    }
+    $vehicle = str_field($body, 'vehicle_type') ?: 'truck';
+    if (!in_array($vehicle, ['truck', 'tricycle'], true)) {
+        $errors['vehicle_type'] = 'Choose a truck or a tricycle.';
     }
     $type = str_field($body, 'trip_type') ?: 'mixed';
     if (!in_array($type, ['collection', 'delivery', 'mixed'], true)) {
@@ -421,7 +426,7 @@ function validate_trip_fields(array $body, int $branchId): array
         }
     }
     return [
-        'truck_name' => $truck, 'gallons_capacity' => $capacity, 'trip_type' => $type,
+        'truck_name' => $truck, 'vehicle_type' => $vehicle, 'gallons_capacity' => $capacity, 'trip_type' => $type,
         'departure_time' => $time === '' ? null : $time, 'driver_id' => $driverId,
         'helper_ids' => array_values(array_diff($helperIds, [$driverId])),
     ];
@@ -462,10 +467,10 @@ function route_create_trip(): void
         $n->execute([$branchId, $date]);
         $tripNo = (int) $n->fetchColumn();
         db()->prepare(
-            'INSERT INTO trips (branch_id, trip_date, trip_no, departure_time, trip_type, truck_name, gallons_capacity, created_by)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO trips (branch_id, trip_date, trip_no, departure_time, trip_type, vehicle_type, truck_name, gallons_capacity, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         )->execute([$branchId, $date, $tripNo, $f['departure_time'] ?? ($tripNo === 1 ? $branch['first_trip_time'] : null),
-            $f['trip_type'], $f['truck_name'], $f['gallons_capacity'], $user['id']]);
+            $f['trip_type'], $f['vehicle_type'], $f['truck_name'], $f['gallons_capacity'], $user['id']]);
         $tripId = (int) db()->lastInsertId();
         save_crew($tripId, $f['driver_id'], $f['helper_ids']);
         if ($orderIds) {
@@ -488,8 +493,8 @@ function route_update_trip(int $id): void
             throw new HttpError(409, 'Only planned trips can be edited.');
         }
         $f = validate_trip_fields($body, (int) $t['branch_id']);
-        db()->prepare('UPDATE trips SET truck_name = ?, gallons_capacity = ?, trip_type = ?, departure_time = ? WHERE id = ?')
-            ->execute([$f['truck_name'], $f['gallons_capacity'], $f['trip_type'], $f['departure_time'], $id]);
+        db()->prepare('UPDATE trips SET vehicle_type = ?, truck_name = ?, gallons_capacity = ?, trip_type = ?, departure_time = ? WHERE id = ?')
+            ->execute([$f['vehicle_type'], $f['truck_name'], $f['gallons_capacity'], $f['trip_type'], $f['departure_time'], $id]);
         save_crew($id, $f['driver_id'], $f['helper_ids']);
     });
     json_response(['trip' => trip_detail($id)]);

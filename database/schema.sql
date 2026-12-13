@@ -194,7 +194,8 @@ CREATE TABLE trips (
   trip_no           INT NOT NULL,                -- 1 = first trip of the day
   departure_time    TIME NULL,
   trip_type         ENUM('collection','delivery','mixed') NOT NULL DEFAULT 'mixed',
-  truck_name        VARCHAR(50) NOT NULL,
+  vehicle_type      ENUM('truck','tricycle') NOT NULL DEFAULT 'truck',
+  truck_name        VARCHAR(50) NOT NULL,           -- vehicle name or plate (truck or tricycle)
   gallons_capacity  INT NOT NULL DEFAULT 50,
   status            ENUM('planned','on_the_way','completed','cancelled') NOT NULL DEFAULT 'planned',
   started_at        DATETIME NULL,

@@ -3,7 +3,7 @@ import { api, type Notification, type TripDetail, type TripStop, type User } fro
 import { CREW_QUICK_REPLIES, ChatModal } from "../ui/Chat";
 import { useAction, useResource, useUnreadCount } from "../lib/hooks";
 import {
-  FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, ROLE_LABELS, TRIP_STATUS_LABELS, gallonsOwedText, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, firstName, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText, plural } from "../lib/format";
+  FAIL_LABELS, PAYMENT_SHORT, REMIT_LABELS, REMIT_TONE, ROLE_LABELS, TRIP_STATUS_LABELS, gallonsOwedText, stopEmpties, stopLabel, stopText, TRIP_STATUS_TONE, firstName, fmtDateTime, fmtDay, fmtPhone, fmtTime, peso, telLink, today, crewText, plural, VEHICLE_LABELS } from "../lib/format";
 import { navigate, useRoute } from "../lib/router";
 import { BrandMark, Icon } from "../ui/Icon";
 import { Alert, Badge, Button, EmptiesBadge, EmptyState, IconButton, Input, LoadError, Modal, NotificationList, Spinner, Textarea, useConfirm, useToast } from "../ui/kit";
@@ -57,7 +57,7 @@ function TripList({ user }: { user: User }) {
                 <div className="dtc-top">
                   <div>
                     <small>{t.trip_date === today() ? "Today" : fmtDay(t.trip_date)}{t.departure_time ? ` · ${fmtTime(t.departure_time)}` : ""}</small>
-                    <strong>Trip {t.trip_no} · {t.truck_name}</strong>
+                    <strong className="trip-vehicle"><Icon name={t.vehicle_type} size={17} /> Trip {t.trip_no} · {t.truck_name}</strong>
                   </div>
                   <Badge tone={TRIP_STATUS_TONE[t.status]}>{TRIP_STATUS_LABELS[t.status]}</Badge>
                 </div>
@@ -204,7 +204,7 @@ function DriverTrip({ id, userId }: { id: number; userId: number }) {
 
       {t.status === "planned" && (
         <div className="driver-callout">
-          <p>Load the truck and check the crew, then start the trip. Customers with deliveries will be notified.</p>
+          <p>Load the {VEHICLE_LABELS[t.vehicle_type].toLowerCase()} and check the crew, then start the trip. Customers with deliveries will be notified.</p>
           {t.pool_qty > 0 && (
             <FilledReport trip={t} busy={act.busy} onSave={(n) => run(() => api.driverReportFilled(t.id, n), `Recorded ${n} filled gallon${n === 1 ? "" : "s"} ready.`)} />
           )}

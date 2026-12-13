@@ -5,9 +5,10 @@ import { navigate } from "../lib/router";
 import { Icon, type IconName } from "../ui/Icon";
 import { Alert, Badge, Button, EmptyState, LoadError, Spinner, StatusBadge } from "../ui/kit";
 import { useAdmin } from "./AdminApp";
+import { OwnerOverview } from "./OwnerOverview";
 
 export function Dashboard() {
-  const { user, branchId } = useAdmin();
+  const { user, branchId, isOwner } = useAdmin();
   const d = useResource(() => api.dashboard(branchId), [branchId], 30000);
   const hour = new Date().getHours();
 
@@ -67,6 +68,8 @@ export function Dashboard() {
             <Kpi icon="truck" tone={3} label="Gallons delivered" value={String(d.data.kpi.gallons_delivered_today)} note="Today" />
           </div>
 
+          {isOwner && branchId === null && <OwnerOverview />}
+
           <div className="dash-grid">
             <section className="card">
               <div className="card-head">
@@ -89,7 +92,7 @@ export function Dashboard() {
                 <div className="mini-list">
                   {d.data.today_trips.map((t) => (
                     <a key={t.id} className="mini-row" href={`#/trips/${t.id}`}>
-                      <div className="mini-icon"><Icon name="truck" size={18} /></div>
+                      <div className="mini-icon"><Icon name={t.vehicle_type} size={18} /></div>
                       <div>
                         <strong>Trip {t.trip_no} · {t.truck_name}</strong>
                         <small>{t.departure_time ? fmtTime(t.departure_time) : ""} · {t.driver?.full_name ?? "No driver"} · {t.stops_done + t.stops_failed}/{plural(t.stops_count, "stop")}</small>
@@ -136,7 +139,7 @@ const trend = (now: number, before: number) => {
   return `${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}% vs. yesterday`;
 };
 
-function Kpi({ icon, label, value, note, tone, href }: { icon: IconName; label: string; value: string; note: string; tone: number; href?: string }) {
+export function Kpi({ icon, label, value, note, tone, href }: { icon: IconName; label: string; value: string; note: string; tone: number; href?: string }) {
   const body = (
     <>
       <div className={`kpi-icon tone-${tone}`}><Icon name={icon} /></div>

@@ -202,8 +202,10 @@ await step(ad, 'walk-in sale with change', async () => {
 let tripId;
 await step(ad, 'plan a trip with every waiting order', async () => {
   await ad.go('trips?new=1', 2500);
-  await ad.fill('Truck', 'UI-TRUCK 1');
+  await ad.fill('Vehicle name or plate', 'UI-TRUCK 1');
   await ad.select('Driver', 'Jun');
+  // Show every waiting order, not only the ones due today (in the evening new orders are due tomorrow).
+  await ad.js(`(() => { const l=[...document.querySelectorAll('.modal label')].find(l=>/Only orders due by this date/.test(l.innerText)); const c=l?.querySelector('input'); if (c?.checked) c.click(); })()`); await sleep(400);
   const n = await ad.js(`(() => { const m=[...document.querySelectorAll('.modal')].filter(T.vis).pop(); const c=[...m.querySelectorAll('input[type=checkbox]')].filter(c=>!c.checked && c.closest('label')?.innerText.match(/AF-/)); c.forEach(x=>x.click()); return c.length; })()`);
   await sleep(500); await ad.click('Create trip', 2500);
   tripId = Number((await ad.hash()).match(/trips\/(\d+)/)?.[1]); if (!tripId) throw new Error('no trip page: ' + (await ad.hash())); return `${n} orders → trip ${tripId}`;

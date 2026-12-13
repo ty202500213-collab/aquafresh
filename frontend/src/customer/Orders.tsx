@@ -195,7 +195,7 @@ export function OrderDetailPage({ id, onReorder }: { id: number; onReorder: (ite
               <Icon name={o.eta.status === "queued" ? "clock" : "truck"} size={20} />
               <div>
                 <strong>
-                  {o.eta.status === "queued" && o.eta.leaves_by ? `Truck leaves by ${fmtWhen(o.eta.leaves_by)}` : o.eta.status === "trip" && o.eta.leaves_by ? `Leaves ${fmtWhen(o.eta.leaves_by)}` : o.eta.status === "ready" ? "Your batch is ready" : "Estimated delivery"}
+                  {o.eta.status === "queued" && o.eta.leaves_by ? `Leaves by ${fmtWhen(o.eta.leaves_by)}` : o.eta.status === "trip" && o.eta.leaves_by ? `Leaves ${fmtWhen(o.eta.leaves_by)}` : o.eta.status === "ready" ? "Your batch is ready" : "Estimated delivery"}
                 </strong>
                 <small>{o.eta.text}{hasRefill ? " Please have your empty gallons ready." : ""}</small>
                 {o.eta.status === "queued" && o.eta.batch_gallons !== undefined && o.eta.min_gallons !== undefined && (
