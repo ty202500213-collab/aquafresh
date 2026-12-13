@@ -167,6 +167,17 @@ export function AdminOrderPage({ id }: { id: number }) {
     await apply(() => api.adminOrderPayment(o.id, action), action === "reject" ? "Payment rejected" : "Payment confirmed");
   };
 
+  // GCash with no receipt from the customer (e.g. a phone order): staff check the branch's GCash first.
+  const recordGcash = async () => {
+    const r = await confirm({
+      title: "Record GCash payment",
+      message: `Check that ${peso(o.total)} arrived in the branch's GCash, then type its reference number.`,
+      confirmLabel: "Record payment",
+      input: { label: "GCash reference no.", placeholder: "e.g. 1029384756", required: true },
+    });
+    if (r) await apply(() => api.adminOrderPayment(o.id, "verify", r.value), "GCash payment recorded");
+  };
+
   return (
     <div className="page">
       <button type="button" className="back-link" onClick={() => history.length > 1 ? history.back() : navigate("/orders")}>
@@ -246,6 +257,9 @@ export function AdminOrderPage({ id }: { id: number }) {
                     <Button busy={act.busy} icon="check" variant="success" onClick={() => payAction("verify")}>Verify GCash</Button>
                     <Button busy={act.busy} variant="secondary" icon="x" onClick={() => payAction("reject")}>Reject</Button>
                   </>
+                )}
+                {o.payment_method === "gcash" && o.payment_status === "unpaid" && (
+                  <Button busy={act.busy} variant="secondary" icon="wallet" onClick={recordGcash}>Record GCash payment</Button>
                 )}
                 {o.payment_method !== "gcash" && ["delivered", "ready_for_pickup", "refilling", "pending"].includes(o.status) && (
                   <Button busy={act.busy} variant="secondary" icon="cash" onClick={() => payAction("mark_paid")}>Mark paid (cash received)</Button>

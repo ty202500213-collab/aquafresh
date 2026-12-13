@@ -182,15 +182,19 @@ function AuthForm({ mode, onMode, onAuthed }: {
   const [showPw, setShowPw] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [notice, setNotice] = useState("");
+  // Signing up with a number that has phone orders: the server texts a code to prove the number is theirs.
+  const [codeSent, setCodeSent] = useState("");
+  const [code, setCode] = useState("");
   const { busy, error, fields, run, reset } = useAction();
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
   useEffect(reset, [mode, reset]);
-  useEffect(() => { setForgot(false); setNotice(""); }, [mode]);
+  useEffect(() => { setForgot(false); setNotice(""); setCodeSent(""); setCode(""); }, [mode]);
+  useEffect(() => { setCodeSent(""); setCode(""); }, [form.phone]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await run(() =>
+    const r = await run<{ user?: User; needs_code?: boolean; message?: string }>(() =>
       mode === "login"
         ? api.login(form.login, form.password)
         : api.register({
@@ -202,9 +206,11 @@ function AuthForm({ mode, onMode, onAuthed }: {
             phone: form.phone,
             password: form.password,
             privacy_consent: form.privacy_consent,
+            code: codeSent ? code : undefined,
           }),
     );
-    if (r) onAuthed(r.user);
+    if (r?.user) onAuthed(r.user);
+    else if (r?.needs_code) setCodeSent(r.message ?? "We texted a 6-digit code to your number.");
   };
 
   if (forgot) {
@@ -272,10 +278,24 @@ function AuthForm({ mode, onMode, onAuthed }: {
               error={fields.privacy_consent}
               label="I agree that AquaFresh may store my name, contact number and address to process deliveries, in line with the Data Privacy Act of 2012 (RA 10173)."
             />
+            {codeSent && (
+              <>
+                <Alert tone="info" icon="phone">{codeSent}</Alert>
+                <Input
+                  label="Code from the text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  value={code}
+                  error={fields.code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                />
+              </>
+            )}
           </>
         )}
         <Button type="submit" size="lg" block busy={busy} iconRight="arrow">
-          {mode === "login" ? "Log in" : "Create account"}
+          {mode === "login" ? "Log in" : codeSent ? "Verify and create account" : "Create account"}
         </Button>
       </form>
       {import.meta.env.DEV && mode === "login" && (

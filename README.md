@@ -20,7 +20,7 @@ Works on phones (from 320px wide), tablets and desktops. It can be installed to 
 
 ```
 SoloProjexxts/
-├─ database/schema.sql          16 tables + sample data (import this first)
+├─ database/schema.sql          27 tables + sample data (import this first)
 ├─ backend/
 │  ├─ config/config.php         DB host/user/password (or env vars DB_HOST, DB_NAME, …)
 │  ├─ public/index.php          API router (every /api/* request)
@@ -84,7 +84,8 @@ All sample accounts use the password **`password123`**. Change them before real 
 | Customer        | rosa@example.test & ben@example.test (Bunguiao), carla@example.test (Manicahan) |
 
 You can log in with an email **or** a mobile number. New sign-ups become customers. A customer who
-first ordered by phone can sign up with the same number to see those orders.
+first ordered by phone can sign up with the same number to see those orders: we text a 6-digit code to
+that number first, so only the person holding the phone can take over the account.
 
 Branches: **Main** at Zone 1, Bunguiao and **Manicahan**, both in Zamboanga City. Fine-tune the pins in **Admin → Branches**.
 
@@ -94,7 +95,7 @@ Branches: **Main** at Zone 1, Bunguiao and **Manicahan**, both in Zamboanga City
 | --- | --- |
 | Delivery (one visit) | Pending (in the dispatch queue) → Scheduled (on a trip) → Out for delivery → Delivered & swapped → Completed (paid / cash received) |
 | Older two-trip orders | Empties collected → Refilling → Out for delivery → Delivered → Completed (still finish normally) |
-| Pick-up | Pending → Refilling → Ready for pick-up → Completed |
+| Pick-up | Pending → Refilling → Ready for pick-up → Completed (Refilling can be skipped when filled gallons are already on hand) |
 | Walk-in (POS) | Completed immediately |
 
 Rules enforced by the server:
@@ -105,6 +106,7 @@ Rules enforced by the server:
   minimum (default 60 gallons), at the daily dispatch cutoff (default 2:00 PM), or when the oldest
   order has waited the maximum hours (default 4) — whichever comes first. Express orders (fee) are
   ready at once. Managers can force a dispatch anytime. Customers see the estimate for their batch.
+  A GCash delivery joins the queue only once the branch has verified the payment.
 - **One-visit swap & gallon pool:** the crew hands over filled gallons from the branch pool and takes
   the customer's empties. Each empty the customer can't hand over is charged the branch's gallon
   charge (after any gallon credit); damaged empties (cracked, leaking, dirty) are charged the damage
@@ -116,16 +118,26 @@ Rules enforced by the server:
   already collected) and notify the customer and the branch.
 - **Remittance:** Handed over (the trip's driver submits the cash) → Received (the manager counts it;
   a mismatch becomes a Discrepancy) → Verified. COD orders paid in full become paid and completed.
-- **Audit log & cash closing:** every money and inventory action is logged. Each day the manager
+- **GCash:** a GCash payment becomes paid only through **Verify GCash** (after checking the receipt), or
+  **Record GCash payment** with the reference number when the customer had no way to upload one (a phone
+  order). It can never be marked paid as cash.
+- **Audit log & cash closing:** every money action and every manual inventory change (stock and gallon
+  adjustments) is in the audit log. Stock and gallon movements caused by orders and trips are logged
+  with who did them in `inventory_movements` and `gallon_movements`. Each day the manager
   counts the drawer (walk-in cash + counter payments + remittances) and the owner reviews it.
 - **Permissions:** owners see every branch. Branch managers see only their own branch and run it (orders, trips,
-  remittances, inventory, staff, reports). Only the owner can add branch managers, branches, products or change fees.
+  remittances, inventory, staff, reports). A manager sees the customers who ordered at their branch, plus a
+  customer they look up by the full mobile number (to take a phone order). Order photos and GCash
+  receipts follow the same rules as the order. Only the owner can add branch managers, branches, products or change fees.
+- **Login brake:** 8 wrong passwords for an account from one address in 5 minutes (or 30 from anywhere in
+  15 minutes) pause logins for it. It is kept in the database, so a new session does not reset it.
 - **Delivery Staff:** one role for drivers and helpers. Who drives and who helps is picked per trip;
   the trip's driver hands over its cash. Anyone with a login can drive.
 - **Job applications:** customers can apply from their account. Approving one gives the same account a
   staff role, so their login and order history stay.
 - **Data Privacy Act:** sign-up requires consent, and customers can delete their account. Their
-  personal data is anonymised, while sales records are kept.
+  personal data is anonymised, while sales records are kept. A job application they sent keeps only the
+  branch, position and dates: its contact details are blanked and its uploaded ID and clearance files are deleted.
 
 ## Building for production (XAMPP / Apache)
 

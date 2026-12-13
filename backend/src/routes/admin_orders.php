@@ -280,8 +280,9 @@ function route_admin_order_status(int $id): void
 function route_admin_order_payment(int $id): void
 {
     $user = require_staff();
-    $action = str_field(json_body(), 'action');
-    tx(static function () use ($user, $id, $action) {
+    $body = json_body();
+    $action = str_field($body, 'action');
+    tx(static function () use ($user, $id, $action, $body) {
         $o = load_order_row($id, true);
         assert_branch_access($user, (int) $o['branch_id']);
         if ($o['status'] === 'cancelled') {
@@ -291,8 +292,25 @@ function route_admin_order_payment(int $id): void
             if ($o['payment_status'] === 'paid') {
                 throw new HttpError(409, 'Already paid.');
             }
-            if ($action === 'verify' && $o['payment_status'] !== 'for_verification') {
-                throw new HttpError(409, 'There is no GCash payment to verify yet.');
+            // A GCash payment is only confirmed by checking it: never by "cash received".
+            if ($action === 'mark_paid' && $o['payment_method'] === 'gcash') {
+                throw new HttpError(409, 'GCash payments are confirmed with Verify GCash, after checking the reference number.');
+            }
+            if ($action === 'verify') {
+                if ($o['payment_method'] !== 'gcash') {
+                    throw new HttpError(409, 'There is no GCash payment to verify.');
+                }
+                if ($o['payment_status'] !== 'for_verification') {
+                    // No receipt from the customer (e.g. a phone order): staff found the payment in the
+                    // branch's GCash and type its reference number.
+                    $ref = preg_replace('/\s+/', '', str_field($body, 'gcash_ref_no'));
+                    if (!preg_match('/^[0-9A-Za-z]{6,30}$/', $ref)) {
+                        throw new HttpError(422, 'Enter the reference number of the GCash payment you received.',
+                            ['gcash_ref_no' => 'Enter the reference number.']);
+                    }
+                    db()->prepare('UPDATE orders SET gcash_ref_no = ? WHERE id = ?')->execute([$ref, $id]);
+                    $o['gcash_ref_no'] = $ref;
+                }
             }
             db()->prepare("UPDATE orders SET payment_status = 'paid', verified_by = ? WHERE id = ?")->execute([$user['id'], $id]);
             add_history($id, $o['status'], $action === 'verify' ? 'GCash payment verified' : 'Payment received', $user['id']);
@@ -311,6 +329,8 @@ function route_admin_order_payment(int $id): void
             }
             if ($o['status'] === 'delivered') {
                 set_order_status($o, 'completed', 'Delivered and paid', $user['id']);
+            } elseif ($action === 'verify') {
+                notify_if_batch_ready(load_order_row($id)); // a verified GCash delivery joins the dispatch queue now
             }
         } elseif ($action === 'reject') {
             if ($o['payment_status'] !== 'for_verification') {
@@ -356,8 +376,11 @@ function route_admin_create_order(): void
     $orderId = tx(static function () use ($user, $body, $source) {
         // Customer: existing id, or create a no-login customer from name + phone.
         $customerId = int_field($body, 'customer_id');
-        if (!$customerId && is_array($body['new_customer'] ?? null)) {
+        if ($customerId) {
+            assert_customer_access($user, $customerId);
+        } elseif (is_array($body['new_customer'] ?? null)) {
             $customerId = create_walkup_customer($body['new_customer']);
+            grant_customer($customerId);
         }
         if ($customerId) {
             $c = db()->prepare(
@@ -418,7 +441,7 @@ function route_admin_create_order(): void
         if (str_field($body, 'fulfillment') !== 'pickup' && !int_field($body, 'address_id') && is_array($body['new_address'] ?? null)) {
             $body['address_id'] = insert_address($customerId, validate_address($body['new_address']), false);
         }
-        $q = build_quote($customerId, $body);
+        $q = build_quote($customerId, $body, true);
         assert_branch_access($user, (int) $q['branch']['id']);
         $method = str_field($body, 'payment_method');
         if (!in_array($method, ['cod', 'gcash', 'cash'], true)) {
@@ -457,16 +480,19 @@ function route_admin_create_order(): void
 /** POST /api/admin/orders/quote — price preview for phone orders. */
 function route_admin_quote(): void
 {
-    require_staff();
+    $user = require_staff();
     $body = json_body();
     $customerId = int_field($body, 'customer_id');
+    if ($customerId) {
+        assert_customer_access($user, $customerId);
+    }
     if (str_field($body, 'fulfillment') === 'delivery' && !$customerId) {
         throw new HttpError(422, 'Choose the customer first.');
     }
     if (str_field($body, 'fulfillment') === 'delivery' && !int_field($body, 'address_id')) {
         throw new HttpError(422, 'Choose or add the delivery address.');
     }
-    json_response(['quote' => quote_payload(build_quote($customerId ?? 0, $body))]);
+    json_response(['quote' => quote_payload(build_quote($customerId ?? 0, $body, true))]);
 }
 
 function create_walkup_customer(array $c): int
@@ -490,9 +516,63 @@ function create_walkup_customer(array $c): int
 
 // ---------------------------------------------------------------- customers
 
+/** Customers a manager looked up by their full mobile number or added this session (for phone orders). */
+function customer_grants(): array
+{
+    start_session();
+    return array_map('intval', $_SESSION['customer_grants'] ?? []);
+}
+
+function grant_customer(int $id): void
+{
+    $g = customer_grants();
+    if (!in_array($id, $g, true)) {
+        $g[] = $id;
+    }
+    $_SESSION['customer_grants'] = array_slice($g, -200);
+}
+
+/**
+ * SQL limiting customers (alias u) to the ones this staff member may see. Owners see everyone. A branch
+ * manager sees customers with an order at their branch, plus the ones in customer_grants(): someone
+ * calling to order gives their number, and that is how the manager finds a new or another branch's customer.
+ */
+function customer_scope_sql(array $user, array &$p): string
+{
+    $ids = staff_branch_ids($user);
+    if ($ids === null) {
+        return '';
+    }
+    $or = [];
+    if ($ids) {
+        $or[] = 'EXISTS (SELECT 1 FROM orders so WHERE so.customer_id = u.id AND so.branch_id IN (' . implode(',', array_fill(0, count($ids), '?')) . '))';
+        array_push($p, ...$ids);
+    }
+    if ($granted = customer_grants()) {
+        $or[] = 'u.id IN (' . implode(',', array_fill(0, count($granted), '?')) . ')';
+        array_push($p, ...$granted);
+    }
+    return $or ? ' AND (' . implode(' OR ', $or) . ')' : ' AND 1 = 0';
+}
+
+/** 404 unless this staff member may see the customer (same message as a missing one, so ids can't be probed). */
+function assert_customer_access(array $user, int $customerId): void
+{
+    if (is_owner($user)) {
+        return;
+    }
+    $p = [$customerId];
+    $scope = customer_scope_sql($user, $p);
+    $stmt = db()->prepare("SELECT 1 FROM users u WHERE u.id = ? AND NOT EXISTS (SELECT 1 FROM staff_assignments sa WHERE sa.user_id = u.id) $scope");
+    $stmt->execute($p);
+    if (!$stmt->fetchColumn()) {
+        throw new HttpError(404, 'Customer not found.');
+    }
+}
+
 function route_admin_customers(): void
 {
-    require_staff();
+    $user = require_staff();
     $q = query_param('q');
     $p = [];
     $where = '';
@@ -503,11 +583,19 @@ function route_admin_customers(): void
         array_push($p, $like, $like, $like);
         if ($digits) {
             $p[] = $digits;
+            // The full number was typed: that customer may be served (e.g. a phone order), even if new to this branch.
+            $exact = db()->prepare('SELECT u.id FROM users u WHERE u.phone = ? AND u.is_active = 1
+                                      AND NOT EXISTS (SELECT 1 FROM staff_assignments sa WHERE sa.user_id = u.id)');
+            $exact->execute([$digits]);
+            if ($found = $exact->fetchColumn()) {
+                grant_customer((int) $found);
+            }
         }
     }
     if (query_param('needs_review') === '1') {
         $where .= ' AND u.name_needs_review = 1';
     }
+    $where .= customer_scope_sql($user, $p);
     $base = "FROM users u
           WHERE u.is_active = 1 AND NOT EXISTS (SELECT 1 FROM staff_assignments sa WHERE sa.user_id = u.id) $where";
     [$page, $per, $offset] = page_params();
@@ -546,6 +634,7 @@ function route_admin_customers(): void
 function route_admin_customer(int $id): void
 {
     $user = require_staff();
+    assert_customer_access($user, $id);
     $stmt = db()->prepare(
         'SELECT id, full_name, first_name, middle_name, last_name, suffix, name_needs_review, email, phone, gallons_owed, created_at FROM users WHERE id = ?'
     );
@@ -577,7 +666,8 @@ function route_admin_customer(int $id): void
 /** PUT /api/admin/customers/{id}/name — staff fix a customer's name (e.g. one flagged after the name split). */
 function route_admin_customer_name(int $id): void
 {
-    require_manager();
+    $user = require_manager();
+    assert_customer_access($user, $id);
     $stmt = db()->prepare('SELECT 1 FROM users u WHERE u.id = ? AND NOT EXISTS (SELECT 1 FROM staff_assignments sa WHERE sa.user_id = u.id)');
     $stmt->execute([$id]);
     if (!$stmt->fetchColumn()) {
@@ -594,12 +684,14 @@ function route_admin_create_customer(): void
 {
     require_staff();
     $id = tx(static fn () => create_walkup_customer(json_body()));
+    grant_customer($id); // the manager typed their number (an existing customer with it is reused)
     route_admin_customer($id);
 }
 
 function route_admin_customer_address(int $id): void
 {
-    require_staff();
+    $user = require_staff();
+    assert_customer_access($user, $id);
     $stmt = db()->prepare('SELECT 1 FROM users WHERE id = ?');
     $stmt->execute([$id]);
     if (!$stmt->fetchColumn()) {

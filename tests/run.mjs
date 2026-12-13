@@ -21,11 +21,18 @@ const TEST_DB = 'water_station_test';
 const MYSQL = process.env.MYSQL || 'C:/xampp/mysql/bin/mysql.exe';
 const PHP = process.env.PHP || 'C:/xampp/php/php.exe';
 const DB_PORT = process.env.DB_PORT || '3306';
-const API_PORT = 8099, SITE_PORT = 5199;
+// API2: a second PHP server on the same test database, so the api suite can send two requests that
+// really run at the same time (one PHP built-in server handles one request at a time).
+const API_PORT = 8099, API2_PORT = 8098, SITE_PORT = 5199;
+const SMS_LOG_DIR = path.join(OUT, 'sms'); // texts are written here instead of being sent
+const UPLOAD_DIR = path.join(OUT, 'uploads'); // photos the tests upload
 const env = {
   ...process.env,
   API: `http://127.0.0.1:${API_PORT}`,
+  API2: `http://127.0.0.1:${API2_PORT}`,
   SITE: `http://127.0.0.1:${SITE_PORT}`,
+  SMS_LOG_DIR,
+  UPLOAD_DIR,
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -87,14 +94,17 @@ fs.mkdirSync(OUT, { recursive: true });
 try {
   resetTestDb();
   console.log(`Test database ${TEST_DB} ready.`);
-  start(PHP, ['-S', `127.0.0.1:${API_PORT}`, '-t', 'backend/public', 'backend/public/index.php'], {
-    cwd: ROOT,
-    env: { ...process.env, DB_NAME: TEST_DB, DB_PORT, UPLOAD_DIR: path.join(OUT, 'uploads') },
-  });
+  for (const port of [API_PORT, API2_PORT]) {
+    start(PHP, ['-S', `127.0.0.1:${port}`, '-t', 'backend/public', 'backend/public/index.php'], {
+      cwd: ROOT,
+      env: { ...process.env, DB_NAME: TEST_DB, DB_PORT, UPLOAD_DIR, SMS_LOG_DIR, SMS_DRIVER: 'log' },
+    });
+  }
   start(`npx vite --port ${SITE_PORT} --strictPort`, [], {
     cwd: path.join(ROOT, 'frontend'), env: { ...process.env, API_URL: env.API }, shell: true,
   });
   await waitFor(`${env.API}/api/health`, 'The PHP API');
+  await waitFor(`${env.API2}/api/health`, 'The second PHP API');
   await waitFor(env.SITE, 'The Vite site');
   console.log('Servers up.');
 

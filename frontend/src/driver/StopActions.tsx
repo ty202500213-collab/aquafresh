@@ -127,7 +127,12 @@ function DoneModal({ stop, fees, onClose, onSaved }: { stop: TripStop; fees: Fee
             {collect ? " If they'll pay on delivery instead, change the amount to 0." : ""}
           </Alert>
         ) : (
-          <Alert tone="ok">{stop.order.payment_method === "gcash" ? "Paid by GCash" : "Already paid"} — no cash to collect.</Alert>
+          stop.order.payment_status === "paid" ? (
+            <Alert tone="ok">{stop.order.payment_method === "gcash" ? "Paid by GCash" : "Already paid"} — no cash to collect.</Alert>
+          ) : (
+            // Shouldn't happen (GCash orders go out only once verified), but never call an unverified payment "paid".
+            <Alert tone="warn">GCash payment not verified yet. Don't collect cash for the order; tell the branch.</Alert>
+          )
         )}
         <Input label="Cash collected (₱)" inputMode="decimal" value={cash} error={fields.cash_collected} onChange={(e) => setCashTyped(e.target.value.replace(/[^\d.]/g, ""))} />
         {due > 0 && cashNum + 0.005 < due && <Alert tone="warn">Less than the amount due ({peso(due)}). Add a note.</Alert>}

@@ -1,6 +1,6 @@
 -- =====================================================================
 -- AquaFresh — Water Refilling Station Ordering & Delivery System
--- MySQL 8 / MariaDB 10.4+ (XAMPP)  ·  26 tables + seed data
+-- MySQL 8 / MariaDB 10.4+ (XAMPP)  ·  27 tables + seed data
 -- Import: MySQL Workbench > File > Open SQL Script > Run   (or: mysql -u root < schema.sql)
 -- WARNING: re-running this file DROPS and recreates the database.
 -- =====================================================================
@@ -475,6 +475,16 @@ CREATE TABLE password_resets (
   created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_reset_user (user_id, created_at),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 23. LOGIN ATTEMPTS (failed logins for the brute-force brake) ----------
+CREATE TABLE login_attempts (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  throttle_key  CHAR(64)    NOT NULL,                -- sha256 of the account (or of the unknown login typed)
+  ip            VARCHAR(45) NOT NULL,
+  created_at    TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_login_attempts_key (throttle_key, created_at),
+  KEY idx_login_attempts_created (created_at)
 );
 
 -- =====================================================================

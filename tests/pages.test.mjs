@@ -37,20 +37,35 @@ const moving = await a1('POST', '/api/admin/trips', { branch_id: 1, trip_date: t
 await a1('POST', `/api/admin/trips/${moving.trip.id}/start`);
 const tP = planned.trip.id, tM = moving.trip.id;
 
+// Records the api suite made: looked up, not guessed from how many rows it happened to create.
+const listOf = async (login, path, key) => ((await (await apiLogin(login))('GET', path))[key] || []).map((x) => x.id);
+const mOrders = await listOf('admin2@aquafresh.test', '/api/admin/orders', 'orders');    // Manicahan orders, newest first
+const mTrips = await listOf('admin2@aquafresh.test', '/api/admin/trips', 'trips');       // Manicahan trips
+const d1Trips = await listOf('driver1@aquafresh.test', '/api/driver/trips', 'trips');
+const d2Trips = await listOf('driver2@aquafresh.test', '/api/driver/trips', 'trips');
+const benOrders = await listOf('ben@example.test', '/api/orders', 'orders');
+const carlaOrders = await listOf('carla@example.test', '/api/orders', 'orders');
+console.log('looked-up ids', JSON.stringify({ mOrders: mOrders.slice(0, 2), mTrips: mTrips.slice(0, 2), d1Trips, d2Trips, benOrders: benOrders.slice(0, 2), carlaOrders: carlaOrders.slice(0, 2) }));
+for (const [what, ids] of Object.entries({ mOrders, mTrips, d1Trips, d2Trips, benOrders, carlaOrders })) {
+  if (!ids.length) throw new Error(`No ${what} found: the api suite must run first`);
+}
+const mOrder = mOrders[0], mTrip = mTrips[0];
+const d1Other = d1Trips.find((id) => id !== tP && id !== tM) ?? d1Trips[0];
+
 const adminPages = ['', 'orders', 'orders/6', 'orders/12', 'orders/13', 'new-order', 'pos', 'trips', 'trips/3', `trips/${tP}`, `trips/${tM}`, 'remittances',
   'dispatch', 'cash-closing', 'audit', 'applications', 'inventory', 'customers', 'staff', 'reports', 'feedback', 'branches', 'products', 'account'];
 const roles = [
   { login: 'owner@aquafresh.test', pages: adminPages },
   { login: 'admin1@aquafresh.test', pages: adminPages },
   { login: 'cashier1@aquafresh.test', pages: adminPages },
-  { login: 'admin2@aquafresh.test', pages: adminPages.map((p) => p.replace(/^trips\/\d+$/, 'trips/4').replace(/^orders\/\d+$/, 'orders/16')) },
-  { login: 'cashier2@aquafresh.test', pages: ['', 'orders', 'orders/3', 'trips', 'trips/4', 'dispatch', 'inventory', 'reports', 'account'] },
-  { login: 'driver1@aquafresh.test', pages: ['', 'trip/3', `trip/${tP}`, `trip/${tM}`, 'trip/5'] },
-  { login: 'driver2@aquafresh.test', pages: ['', 'trip/4'] },
+  { login: 'admin2@aquafresh.test', pages: adminPages.map((p) => p.replace(/^trips\/\d+$/, `trips/${mTrip}`).replace(/^orders\/\d+$/, `orders/${mOrder}`)) },
+  { login: 'cashier2@aquafresh.test', pages: ['', 'orders', 'orders/3', 'trips', `trips/${mTrip}`, 'dispatch', 'inventory', 'reports', 'account'] },
+  { login: 'driver1@aquafresh.test', pages: ['', 'trip/3', `trip/${tP}`, `trip/${tM}`, `trip/${d1Other}`] },
+  { login: 'driver2@aquafresh.test', pages: ['', `trip/${d2Trips[0]}`] },
   { login: 'qa-applicant', pages: [''] }, // approved applicant (delivery staff) — filled below
   { login: 'rosa@example.test', pages: ['', 'checkout', 'orders', 'orders/1', 'orders/5', 'addresses', 'account', 'notifications'] },
-  { login: 'ben@example.test', pages: ['', 'checkout', 'orders', 'orders/17', 'orders/18', 'addresses', 'account', 'notifications'] },
-  { login: 'carla@example.test', pages: ['', 'checkout', 'orders', 'orders/3', 'orders/16', 'addresses', 'account', 'notifications'] },
+  { login: 'ben@example.test', pages: ['', 'checkout', 'orders', ...benOrders.slice(0, 2).map((id) => `orders/${id}`), 'addresses', 'account', 'notifications'] },
+  { login: 'carla@example.test', pages: ['', 'checkout', 'orders', 'orders/3', `orders/${carlaOrders[0]}`, 'addresses', 'account', 'notifications'] },
   { login: null, pages: ['', 'login', 'signup'] },
 ];
 const applicant = process.argv[3];

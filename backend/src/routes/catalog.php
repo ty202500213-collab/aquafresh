@@ -68,8 +68,10 @@ function route_branches(): void
 
 /**
  * GET /api/uploads/{name} — GCash screenshots, proof / damage photos and job-application files.
- * Customers see only their own files. Application files (IDs, clearances) are limited to the
- * applicant, the owner and the managers of the branch applied to.
+ * Order files follow the order: its customer, the owner, the managers of its branch, and the crew of
+ * a trip it was on (authorize_order_view). Application files (IDs, clearances) are limited to the
+ * applicant, the owner and the managers of the branch applied to. A file that belongs to nothing is
+ * not served. The random file name is never treated as permission.
  */
 function route_upload(string $name): void
 {
@@ -87,14 +89,21 @@ function route_upload(string $name): void
         if (!$ok) {
             throw new HttpError(404, 'File not found.');
         }
-    } elseif ($user['role'] === 'customer') {
+    } else {
         $stmt = db()->prepare(
-            'SELECT 1 FROM orders o WHERE o.customer_id = ? AND (o.gcash_screenshot = ?
-                OR EXISTS (SELECT 1 FROM trip_stops s WHERE s.order_id = o.id AND (s.proof_photo = ? OR s.damage_photo = ?)))'
+            'SELECT id FROM orders WHERE gcash_screenshot = ?
+             UNION SELECT order_id FROM trip_stops WHERE proof_photo = ? OR damage_photo = ?
+             LIMIT 1'
         );
-        $stmt->execute([$user['id'], $name, $name, $name]);
-        if (!$stmt->fetchColumn()) {
+        $stmt->execute([$name, $name, $name]);
+        $orderId = $stmt->fetchColumn();
+        if (!$orderId) {
             throw new HttpError(404, 'File not found.');
+        }
+        try {
+            authorize_order_view($user, (int) $orderId);
+        } catch (HttpError $e) {
+            throw new HttpError(404, 'File not found.'); // same answer as a missing file
         }
     }
     $path = upload_dir() . '/' . $name;

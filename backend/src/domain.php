@@ -128,6 +128,20 @@ function area_key(?string $barangay, ?string $city): string
 }
 
 /**
+ * A GCash order goes out only after the branch has verified the payment; cash orders are paid at the door.
+ * SQL version for an orders alias, and the same check for a loaded order row.
+ */
+function payment_ready_sql(string $alias = 'o'): string
+{
+    return "($alias.payment_method <> 'gcash' OR $alias.payment_status = 'paid')";
+}
+
+function payment_ready(array $o): bool
+{
+    return $o['payment_method'] !== 'gcash' || $o['payment_status'] === 'paid';
+}
+
+/**
  * Delivery orders at a branch that are waiting for a trip, grouped by area, with each batch's status.
  * Each group: area, gallons, orders, oldest_at, deadline, ready, ready_reason (express|full|cutoff|max_wait|null).
  */
@@ -141,6 +155,7 @@ function dispatch_queue(array $branch, ?DateTimeImmutable $now = null): array
            LEFT JOIN users u ON u.id = o.customer_id
            LEFT JOIN addresses a ON a.id = o.address_id
           WHERE o.branch_id = ? AND o.fulfillment = 'delivery' AND o.status IN ('pending','collected','refilling')
+            AND " . payment_ready_sql() . "
             AND NOT EXISTS (SELECT 1 FROM trip_stops s JOIN trips t ON t.id = s.trip_id
                              WHERE s.order_id = o.id AND s.status = 'pending' AND t.status IN ('planned','on_the_way'))
           ORDER BY o.created_at"
@@ -245,6 +260,10 @@ function order_eta(array $o): ?array
         return ['status' => 'trip', 'leaves_by' => $t['departure_time'] ? $at->format('Y-m-d H:i:s') : null,
             'text' => $t['departure_time'] ? 'Your truck leaves the station ' . fmt_when($at) . '.' : 'You are on the ' . $at->format('D, M j') . ' trip.'];
     }
+    if (!payment_ready($o)) {
+        return ['status' => 'queued', 'leaves_by' => null,
+            'text' => 'Your order joins the delivery queue once the branch verifies your GCash payment.'];
+    }
     $branch = load_branch((int) $o['branch_id'], false);
     $a = db()->prepare('SELECT barangay, city FROM addresses WHERE id = ?');
     $a->execute([$o['address_id']]);
@@ -268,8 +287,8 @@ function order_eta(array $o): ?array
 /** Tells the branch when a new order makes an area's batch ready (full load or express). */
 function notify_if_batch_ready(array $order): void
 {
-    if ($order['fulfillment'] !== 'delivery') {
-        return;
+    if ($order['fulfillment'] !== 'delivery' || !payment_ready($order)) {
+        return; // an unverified GCash order isn't in the queue yet (checked again once it is verified)
     }
     $branch = load_branch((int) $order['branch_id'], false);
     $a = db()->prepare('SELECT barangay, city FROM addresses WHERE id = ?');
@@ -896,7 +915,8 @@ function items_text_sql(string $alias = 'o'): string
 /**
  * What the crew should collect at a stop: the order total minus cash already collected on
  * earlier stops. Paid / GCash orders only owe the charges added at the door (unreturned or
- * damaged gallons), which are always paid in cash.
+ * damaged gallons), which are always paid in cash. (A GCash order only goes on a trip once its
+ * payment is verified, so the crew never collects its total in cash.)
  */
 function amount_due(string $method, string $paymentStatus, float $total, float $charges, float $alreadyCollected): float
 {

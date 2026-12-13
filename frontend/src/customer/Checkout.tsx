@@ -282,6 +282,7 @@ export function Checkout({
                   <small>
                     {gcashAvailable
                       ? `Send to ${branch!.gcash_name ?? branch!.name} · ${fmtPhone(branch!.gcash_number)}, then upload the receipt.`
+                        + (cart.fulfillment === "delivery" ? " Your delivery is scheduled once the branch verifies it." : "")
                       : branch ? "Not available at this branch yet." : "Choose an address or branch first."}
                   </small>
                 </span>

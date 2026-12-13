@@ -323,6 +323,7 @@ function route_trip_candidates(): void
            LEFT JOIN users u ON u.id = o.customer_id
            LEFT JOIN addresses a ON a.id = o.address_id
           WHERE o.branch_id = ? AND o.fulfillment = 'delivery' AND o.status IN ('pending','collected','refilling')
+            AND " . payment_ready_sql() . "
           ORDER BY o.preferred_date, o.created_at"
     );
     $stmt->execute([$branchId]);
@@ -517,6 +518,9 @@ function add_orders_to_trip(array $trip, array $orderIds, int $by): void
         }
         if (order_has_open_stop((int) $o['id'])) {
             throw new HttpError(409, "Order {$o['order_no']} is already on a trip.");
+        }
+        if (!payment_ready($o)) {
+            throw new HttpError(409, "Order {$o['order_no']} is waiting for its GCash payment to be verified.");
         }
         $stop = next_stop_for($o);
         if (!$stop) {

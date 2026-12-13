@@ -44,7 +44,9 @@ ok(p2.body.orders.length && !p2.body.orders.some((o) => p1.body.orders.some((x) 
 const lastP = await rosa('GET', `/orders?status=active&page=${Math.ceil(act.body.total / 10)}`);
 ok(lastP.body.orders.length === act.body.total - (Math.ceil(act.body.total / 10) - 1) * 10, 'last page holds the remainder');
 
-const admin = await session('admin1@aquafresh.test', 'password123');
+// The owner sees every customer. (A branch manager sees only customers who ordered at their branch, so
+// these new sign-ups with no orders are not in their list: that rule is checked in api.test.mjs.)
+const admin = await session('owner@aquafresh.test', 'password123');
 const c1 = await admin('GET', '/admin/customers');
 ok(c1.body.page_size === 25 && c1.body.customers.length === 25 && c1.body.total > 25, `Customers page 1 has 25 of ${c1.body.total}`);
 const c2 = await admin('GET', '/admin/customers?page=2');
@@ -55,7 +57,7 @@ ok(cs.body.total === 30 && cs.body.customers.length === 10 && cs.body.pages === 
 // Screenshots
 fs.rmSync(OUT, { recursive: true, force: true }); fs.mkdirSync(OUT, { recursive: true });
 const b = await launch(OUT + '/profile');
-for (const [who, page, mobile] of [['rosa@example.test', 'orders', true], ['admin1@aquafresh.test', 'customers', false]]) {
+for (const [who, page, mobile] of [['rosa@example.test', 'orders', true], ['owner@aquafresh.test', 'customers', false]]) {
   const t = await newTab(b, { name: who.split('@')[0], mobile, outDir: OUT, site: process.env.SITE || 'http://127.0.0.1:5199' });
   await t.go('');
   await t.js(`fetch('/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({login:${JSON.stringify(who)},password:'password123'})}).then(r=>r.status)`);

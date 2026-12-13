@@ -161,8 +161,10 @@ function route_delete_address(int $id): void
  * Prices an order and picks its branch.
  * Delivery: nearest active branch to the address pin, must be inside its delivery radius.
  * Pick-up: the branch the customer chose.
+ * $staff: staff encoding a phone order may send a delivery to another in-range branch (branch_id).
+ * Customers can't: their delivery always goes to the nearest branch.
  */
-function build_quote(int $customerId, array $body): array
+function build_quote(int $customerId, array $body, bool $staff = false): array
 {
     $fulfillment = str_field($body, 'fulfillment') === 'pickup' ? 'pickup' : 'delivery';
     $priced = price_lines(is_array($body['items'] ?? null) ? $body['items'] : [], $fulfillment);
@@ -186,7 +188,7 @@ function build_quote(int $customerId, array $body): array
             ), ['address_id' => 'Outside the delivery area.']);
         }
         // Explicit branch override (staff encoding a phone order) must still be in range.
-        $forced = int_field($body, 'branch_id');
+        $forced = $staff ? int_field($body, 'branch_id') : null;
         if ($forced && $forced !== (int) $branch['id']) {
             $b = load_branch($forced);
             $km = round(haversine_km((float) $address['lat'], (float) $address['lng'], (float) $b['lat'], (float) $b['lng']), 2);
@@ -266,14 +268,15 @@ function route_place_order(): void
     if ($method === 'gcash' && !$q['branch']['gcash_number']) {
         throw new HttpError(422, 'This branch does not accept GCash yet. Please choose cash.');
     }
-    // Avoid accidental double orders (double-tap on slow connections): only an identical order
-    // (same items, fulfillment, address/branch, express and payment) placed seconds ago counts.
-    if ($existing = recent_duplicate_order($user['id'], $q, $method)) {
-        json_response(['order' => order_detail($existing)], 200);
-        return;
-    }
-
-    $orderId = tx(static function () use ($user, $q, $method, $body) {
+    [$orderId, $isNew] = tx(static function () use ($user, $q, $method, $body) {
+        // Avoid accidental double orders (double-tap on slow connections): only an identical order
+        // (same items, fulfillment, address/branch, express and payment) placed seconds ago counts.
+        // Locking the customer's row first makes two requests arriving together take turns, so the
+        // second one sees the first order instead of both passing the check.
+        db()->prepare('SELECT id FROM users WHERE id = ? FOR UPDATE')->execute([$user['id']]);
+        if ($existing = recent_duplicate_order($user['id'], $q, $method)) {
+            return [$existing, false];
+        }
         $id = insert_order([
             'branch_id' => (int) $q['branch']['id'],
             'customer_id' => $user['id'],
@@ -291,10 +294,10 @@ function route_place_order(): void
         notify($user['id'], 'Order ' . $o['order_no'] . ' received',
             'Thanks! ' . $q['schedule_note'], $id);
         notify_if_batch_ready($o);
-        return $id;
+        return [$id, true];
     });
 
-    json_response(['order' => order_detail($orderId)], 201);
+    json_response(['order' => order_detail($orderId)], $isNew ? 201 : 200);
 }
 
 /** Id of an identical pending order this customer placed in the last 20 seconds, or null. */

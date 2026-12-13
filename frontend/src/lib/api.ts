@@ -774,8 +774,10 @@ export const api = {
   // auth & account
   me: () => get<{ user: User | null }>("/auth/me"),
   login: (login: string, password: string) => post<{ user: User }>("/auth/login", { login, password }),
-  register: (data: NameInput & { email: string; phone: string; password: string; privacy_consent: boolean }) =>
-    post<{ user: User }>("/auth/register", data),
+  // Signing up with a number that already has phone orders: the first call texts a code to it
+  // ({ needs_code }), the second call sends the code back and creates the login ({ user }).
+  register: (data: NameInput & { email: string; phone: string; password: string; privacy_consent: boolean; code?: string }) =>
+    post<{ user?: User; needs_code?: boolean; message?: string }>("/auth/register", data),
   logout: () => post<{ ok: true }>("/auth/logout"),
   updateProfile: (data: NameInput & { email: string; phone: string }) => put<{ user: User }>("/auth/profile", data),
   changePassword: (current_password: string, new_password: string) =>
@@ -829,8 +831,9 @@ export const api = {
   adminCreateOrder: (body: unknown) => post<O>("/admin/orders", body),
   adminOrderStatus: (id: number, status: OrderStatus, note?: string) =>
     post<O>(`/admin/orders/${id}/status`, { status, note }),
-  adminOrderPayment: (id: number, action: "verify" | "reject" | "mark_paid") =>
-    post<O>(`/admin/orders/${id}/payment`, { action }),
+  // gcash_ref_no: for "verify" on a GCash order with no receipt from the customer (e.g. a phone order).
+  adminOrderPayment: (id: number, action: "verify" | "reject" | "mark_paid", gcashRefNo?: string) =>
+    post<O>(`/admin/orders/${id}/payment`, { action, gcash_ref_no: gcashRefNo }),
   adminCancelOrder: (id: number, reason: string) => post<O>(`/admin/orders/${id}/cancel`, { reason }),
   customers: (q: string, needsReview = false, paging: { page?: number; page_size?: number } = {}) =>
     get<Paged<"customers", Customer>>(`/admin/customers${qs({ q, needs_review: needsReview ? 1 : undefined, ...paging })}`),

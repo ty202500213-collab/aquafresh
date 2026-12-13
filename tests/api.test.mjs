@@ -1,4 +1,5 @@
 // End-to-end API test for AquaFresh. Runs against the throwaway DB only.
+import fs from 'node:fs';
 const BASE = process.env.API || 'http://127.0.0.1:8099';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -12,7 +13,7 @@ function ok(cond, label, extra) {
 }
 
 class S {
-  constructor(name) { this.name = name; this.cookie = ''; }
+  constructor(name, base = BASE) { this.name = name; this.cookie = ''; this.base = base; }
   async req(method, path, body, files) {
     const headers = {};
     if (this.cookie) headers.cookie = this.cookie;
@@ -26,7 +27,7 @@ class S {
       headers['content-type'] = 'application/json';
       payload = JSON.stringify(body);
     }
-    const r = await fetch(BASE + path, { method, headers, body: payload });
+    const r = await fetch(this.base + path, { method, headers, body: payload });
     const sc = r.headers.getSetCookie?.() || [];
     for (const c of sc) {
       const m = c.match(/^(PHPSESSID=[^;]+)/i) || c.match(/^([^=]+=[^;]+)/);
@@ -53,6 +54,20 @@ async function login(s, l, pw = 'password123') {
   return r.json?.user;
 }
 const sqlNow = async () => (await new S('x').get('/api/health')).json.time.slice(0, 10);
+
+// The newest 6-digit code texted to a number. In tests texts go to SMS_LOG_DIR/sms-outbox.log
+// (set by run.mjs); they are written just after the response, so wait a moment for them.
+async function smsCode(phone) {
+  if (!process.env.SMS_LOG_DIR) return null;
+  const file = process.env.SMS_LOG_DIR + '/sms-outbox.log';
+  for (let i = 0; i < 50; i++) {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    const code = text.split('\n\n').filter((b) => b.includes(`to ${phone}`)).at(-1)?.match(/\bis (\d{6})\b/)?.[1];
+    if (code) return code;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  return null;
+}
 
 const rnd = Math.floor(Math.random() * 9000000 + 1000000);
 const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
@@ -106,9 +121,16 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   await expect(cust.put('/api/auth/password', { current_password: 'nope', new_password: 'newpass123' }), 422, 'password wrong current');
   await expect(cust.put('/api/auth/password', { current_password: 'password123', new_password: 'newpass123' }), 200, 'password change');
   await expect(tmp.post('/api/auth/login', { login: email, password: 'newpass123' }), 200, 'login with new password');
+  // The brake is kept on the server per account, so it gets its own throwaway account (the main test
+  // account logs in again later from this same address).
+  const bruteEmail = `brute${rnd}@example.test`;
+  await expect(new S('b0').post('/api/auth/register', { ...reg, email: bruteEmail, phone: newPhone(9) }), 201, 'register brute-force target');
   const brute = new S('brute');
-  for (let i = 0; i < 8; i++) await brute.post('/api/auth/login', { login: email, password: 'bad' + i + 'xxxxx' });
-  await expect(brute.post('/api/auth/login', { login: email, password: 'newpass123' }), 429, 'brute-force brake after 8 fails');
+  for (let i = 0; i < 8; i++) await brute.post('/api/auth/login', { login: bruteEmail, password: 'bad' + i + 'xxxxx' });
+  await expect(brute.post('/api/auth/login', { login: bruteEmail, password: 'password123' }), 429, 'brute-force brake after 8 fails');
+  await expect(new S('fresh').post('/api/auth/login', { login: bruteEmail, password: 'password123' }), 429, 'brake survives a brand-new session');
+  await expect(new S('fresh2').post('/api/auth/login', { login: newPhone(9), password: 'password123' }), 429, 'brake also covers the same account by phone');
+  await expect(new S('other').post('/api/auth/login', { login: reg.phone, password: 'newpass123' }), 200, 'other accounts are not locked');
 
   sec('4. Addresses');
   const addrBase = { label: 'home', recipient_name: 'Quinn Tester', contact_number: reg.phone, province: 'Zamboanga del Sur', city: 'Zamboanga City', barangay: 'Bunguiao', street_house: 'Purok 1, House 7', lat: 7.1060, lng: 122.1960 };
@@ -140,6 +162,8 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   await expect(cust.post('/api/orders/quote', { fulfillment: 'delivery', address_id: addrId, items: [{ product_id: 2, qty: 9999 }] }), 422, 'over stock');
   r = await expect(cust.post('/api/orders/quote', { fulfillment: 'pickup', branch_id: 1, items: [{ product_id: 1, qty: 2 }] }), 200, 'pickup quote');
   ok(r.json?.quote?.delivery_fee === 0 && r.json.quote.total === 40, 'pickup has no delivery fee', JSON.stringify(r.json?.quote?.total));
+  r = await expect(cust.post('/api/orders/quote', { fulfillment: 'delivery', address_id: addrId, branch_id: 2, items: [{ product_id: 1, qty: 3 }] }), 200, 'delivery quote naming another branch');
+  ok(r.json?.quote?.branch?.id === 1, 'customer cannot override the nearest branch', JSON.stringify(r.json?.quote?.branch?.id));
   r = await expect(cust.post('/api/orders/quote', { fulfillment: 'delivery', address_id: addrId, express: true, items: [{ product_id: 1, qty: 3 }] }), 200, 'express quote');
   ok(r.json?.quote?.express_fee === 50 && r.json.quote.total === 125, 'express adds ₱50', JSON.stringify(r.json?.quote?.total));
 
@@ -167,6 +191,24 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   r = await expect(cust.get('/api/orders'), 200, 'my orders');
   ok(r.json?.orders?.length === 6, '6 orders listed', String(r.json?.orders?.length));
   await expect(cust.get(`/api/orders/${oCod.id}`), 200, 'order detail');
+
+  // Two requests at the same moment, from two devices (two sessions) on two PHP processes, so they
+  // really run in parallel against the database. API2 is a second API server started by run.mjs.
+  if (process.env.API2) {
+    const devA = new S('devA'), devB = new S('devB', process.env.API2);
+    await login(devA, email, 'newpass123'); await login(devB, email, 'newpass123');
+    const same = { fulfillment: 'delivery', address_id: addrId, payment_method: 'cod', items: [{ product_id: 1, qty: 5 }] };
+    const [ra, rb] = await Promise.all([devA.post('/api/orders', same), devB.post('/api/orders', same)]);
+    ok(ra.json?.order?.id && ra.json.order.id === rb.json?.order?.id, 'simultaneous identical orders → one order', `${ra.status} ${ra.json?.order?.id} / ${rb.status} ${rb.json?.order?.id}`);
+    ok([ra.status, rb.status].sort().join() === '200,201', 'one created (201), the other returns it (200)', `${ra.status},${rb.status}`);
+    const [rc, rd] = await Promise.all([
+      devA.post('/api/orders', { ...same, items: [{ product_id: 1, qty: 6 }] }),
+      devB.post('/api/orders', { ...same, items: [{ product_id: 1, qty: 7 }] })]);
+    ok(rc.status === 201 && rd.status === 201 && rc.json?.order?.id !== rd.json?.order?.id, 'simultaneous different orders both kept', `${rc.status} ${rd.status}`);
+    for (const o of [ra.json?.order, rc.json?.order, rd.json?.order]) if (o) await cust.post(`/api/orders/${o.id}/cancel`, { reason: 'Test cleanup' });
+  } else {
+    ok(false, 'concurrency check needs API2 (run through tests/run.mjs)');
+  }
 
   sec('7. Cancel & GCash proof');
   r = await expect(cust.post(`/api/orders/${oCancel.id}/cancel`, { reason: 'Changed my mind' }), 200, 'customer cancels pending order');
@@ -218,9 +260,14 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   r = await a1.get('/api/admin/orders?q=Quinn');
   ok(r.json?.orders?.length >= 4, 'search by customer name', String(r.json?.orders?.length));
   await expect(a1.post(`/api/admin/orders/${oCod.id}/payment`, { action: 'verify' }), 409, 'verify with no GCash');
+  await expect(a1.post(`/api/admin/orders/${oG.id}/payment`, { action: 'mark_paid' }), 409, 'GCash waiting for verification cannot be marked paid as cash');
   await expect(a1.post(`/api/admin/orders/${oG.id}/payment`, { action: 'reject' }), 200, 'reject GCash');
   r = await cust.get(`/api/orders/${oG.id}`);
   ok(r.json?.order?.payment_status === 'unpaid', 'after reject → unpaid');
+  await expect(a1.post(`/api/admin/orders/${oG.id}/payment`, { action: 'mark_paid' }), 409, 'unpaid GCash cannot be marked paid as cash');
+  await expect(a1.post(`/api/admin/orders/${oG.id}/payment`, { action: 'verify' }), 422, 'verify unpaid GCash needs the reference number');
+  r = await cust.get(`/api/orders/${oG.id}`);
+  ok(r.json?.order?.payment_status === 'unpaid', 'still unpaid after refused shortcuts', r.json?.order?.payment_status);
   await expect(cust.post(`/api/orders/${oG.id}/gcash`, { gcash_ref_no: 'ABC1234567' }), 200, 'resubmit GCash (screenshot kept)');
   r = await expect(a1.post(`/api/admin/orders/${oG.id}/payment`, { action: 'verify' }), 200, 'verify GCash');
   ok(r.json?.order?.payment_status === 'paid', 'GCash paid');
@@ -234,6 +281,15 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
     r = await cust.get(path); ok(r.status === 200, 'owner can fetch screenshot', String(r.status));
     r = await anon.get(path); ok(r.status === 401 || r.status === 403 || r.status === 404, 'guest cannot fetch screenshot', String(r.status));
     r = await anon.get('/api/uploads/..%2F..%2Fconfig%2Fconfig.php'); ok(r.status !== 200, 'upload path traversal blocked', String(r.status));
+    // Order files follow the order's branch: knowing the file name is not enough.
+    await expect(a1.get(path), 200, 'Main manager can fetch Main GCash receipt');
+    await expect(m2.get(path), 404, "Manicahan manager can't fetch Main GCash receipt");
+    await expect(rosa.get(path), 404, "another customer can't fetch the receipt");
+    const ownU = new S('owner-up'); await login(ownU, 'owner@aquafresh.test');
+    await expect(ownU.get(path), 200, 'owner can fetch any receipt');
+    const d2u = new S('driver2-up'); await login(d2u, 'driver2@aquafresh.test');
+    await expect(d2u.get(path), 404, "driver not on the order's trip can't fetch the receipt");
+    globalThis.gcashShot = path;
   }
 
   sec('11. Pick-up flow');
@@ -269,12 +325,46 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   await expect(a1.put(`/api/admin/customers/${phoneCust?.id}/name`, { first_name: 'Phonella', last_name: 'Caller' }), 200, 'fix customer name');
   await expect(a1.post(`/api/admin/customers/${phoneCust?.id}/addresses`, { ...addrBase, contact_number: newPhone(2), street_house: 'Second place' }), 201, 'add address for customer');
   await expect(a1.post('/api/admin/customers', { first_name: 'Solo', last_name: 'Walker', phone: newPhone(3) }), 200, 'create no-login customer');
-  // Claim: phone customer signs up with the same number
+  // Claim: phone customer signs up with the same number. Knowing the number is not enough: the
+  // account is only claimed with the code texted to it.
+  const claimBody = { first_name: 'Phonella', last_name: 'Caller', email: `claim${rnd}@example.test`, phone: newPhone(2), password: 'password123', privacy_consent: true };
+  const intruder = new S('intruder');
+  r = await expect(intruder.post('/api/auth/register', { ...claimBody, email: `intruder${rnd}@example.test`, password: 'intruder123' }), 202, 'sign-up with a phone-order number asks for a code');
+  ok(r.json?.needs_code === true && !r.json?.user, 'no account handed over without the code', r.text.slice(0, 200));
+  r = await intruder.get('/api/auth/me');
+  ok(r.json?.user === null, 'not logged in after step 1', r.text.slice(0, 100));
+  await expect(intruder.post('/api/auth/register', { ...claimBody, email: `intruder${rnd}@example.test`, password: 'intruder123', code: '000000' }), 422, 'wrong code refused');
+  await expect(new S('x').post('/api/auth/login', { login: newPhone(2), password: 'intruder123' }), 401, "intruder's password was not set");
+  r = await a1.get(`/api/admin/customers/${phoneCust?.id}`);
+  ok(r.json?.customer?.email === null, 'phone account unchanged (no email added)', JSON.stringify(r.json?.customer?.email));
   const claim = new S('claim');
-  r = await expect(claim.post('/api/auth/register', { first_name: 'Phonella', last_name: 'Caller', email: `claim${rnd}@example.test`, phone: newPhone(2), password: 'password123', privacy_consent: true }), 201, 'phone customer claims account');
+  r = await expect(claim.post('/api/auth/register', claimBody), 202, 'real customer asks for a code');
+  const code = await smsCode(newPhone(2));
+  ok(code, 'code texted to the number', String(code));
+  r = await expect(claim.post('/api/auth/register', { ...claimBody, code }), 201, 'phone customer claims account with the code');
   ok(r.json?.user?.id === phoneCust?.id, 'claimed the same user id');
   r = await claim.get('/api/orders');
   ok(r.json?.orders?.some(o => o.id === oPhone?.id), 'claimed account sees phone order');
+  await expect(new S('x').post('/api/auth/register', { ...claimBody, email: `late${rnd}@example.test`, code }), 422, 'number now registered: used code cannot claim again');
+
+  // Customer records are scoped by branch: Quinn has orders only at Main.
+  r = await expect(m2.get('/api/admin/customers?q=Quinn'), 200, 'Manicahan manager searches customers');
+  ok(!r.json?.customers?.some(c => c.id === me.id), "Main-only customer hidden from Manicahan's list", JSON.stringify(r.json?.customers?.map(c => c.id)));
+  r = await m2.get('/api/admin/customers?page_size=100');
+  ok(r.status === 200 && !r.json?.customers?.some(c => c.id === me.id), 'not in the full Manicahan list either');
+  await expect(m2.get(`/api/admin/customers/${me.id}`), 404, "Manicahan manager can't open the customer's addresses");
+  await expect(m2.put(`/api/admin/customers/${me.id}/name`, { first_name: 'Hacked', last_name: 'Name' }), 404, "Manicahan manager can't rename the customer");
+  await expect(m2.post(`/api/admin/customers/${me.id}/addresses`, { ...addrBase, street_house: 'Planted' }), 404, "Manicahan manager can't add an address");
+  await expect(m2.post('/api/admin/orders/quote', { customer_id: me.id, fulfillment: 'pickup', branch_id: 2, items: [{ product_id: 1, qty: 1 }] }), 404, "Manicahan manager can't quote for the customer by id");
+  r = await expect(a1.get('/api/admin/customers?q=Quinn'), 200, 'Main manager searches customers');
+  ok(r.json?.customers?.some(c => c.id === me.id), 'Main manager sees their customer');
+  const ownC = new S('owner-cust'); await login(ownC, 'owner@aquafresh.test');
+  r = await expect(ownC.get(`/api/admin/customers/${me.id}`), 200, 'owner opens any customer');
+  // A caller gives their number: typing the full number finds them, so a phone order can be taken.
+  r = await expect(m2.get(`/api/admin/customers?q=${reg.phone}`), 200, 'Manicahan manager searches the full number');
+  ok(r.json?.customers?.length === 1 && r.json.customers[0].id === me.id, 'full number finds the caller', JSON.stringify(r.json?.customers?.map(c => c.id)));
+  r = await expect(m2.get(`/api/admin/customers/${me.id}`), 200, 'then the profile opens for the phone order');
+  ok(!r.json?.orders?.length, "but the Main orders stay hidden from Manicahan", String(r.json?.orders?.length));
 
   sec('13. Dispatch queue & trip building');
   r = await expect(a1.get('/api/admin/dispatch'), 200, 'dispatch queue');
@@ -293,6 +383,24 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   r = await expect(a1.get('/api/admin/crew?branch_id=1'), 200, 'crew options');
   ok(r.json?.crew?.length >= 2, 'crew listed');
   const tripBase = { branch_id: 1, trip_date: today, truck_name: 'QA-TRUCK', gallons_capacity: 50, driver_id: 4, helper_ids: [5] };
+  // A GCash delivery goes out only once the branch has verified the payment.
+  r = await expect(cust.post('/api/orders', { fulfillment: 'delivery', address_id: addrId, payment_method: 'gcash', items: [{ product_id: 1, qty: 8 }] }), 201, 'unpaid GCash delivery order');
+  const oGu = r.json?.order;
+  ok(/verifies your GCash/.test(oGu?.eta?.text || ''), 'customer told it waits for GCash verification', oGu?.eta?.text);
+  r = await a1.get('/api/admin/trip-candidates?branch_id=1');
+  ok(!r.json?.orders?.some(c => c.id === oGu?.id), 'unverified GCash order is not a trip candidate');
+  r = await a1.get('/api/admin/dispatch');
+  ok(!r.json?.branches?.flatMap(b => b.groups).some(g => g.orders.some(o => o.id === oGu?.id)), 'unverified GCash order is not in the dispatch queue');
+  const tripsBefore = (await a1.get('/api/admin/trips')).json?.trips?.length;
+  await expect(a1.post('/api/admin/trips', { ...tripBase, order_ids: [oGu.id] }), 409, 'unverified GCash order refused on a trip');
+  const tripsAfter = (await a1.get('/api/admin/trips')).json?.trips?.length;
+  ok(tripsBefore !== undefined && tripsBefore === tripsAfter, 'refused trip was not half-created', `${tripsBefore} -> ${tripsAfter}`);
+  r = await expect(a1.post(`/api/admin/orders/${oGu.id}/payment`, { action: 'verify', gcash_ref_no: '7777 7777 77' }), 200, 'staff record the GCash payment they received (no receipt upload)');
+  ok(r.json?.order?.payment_status === 'paid' && r.json.order.gcash_ref_no === '7777777777', 'paid, reference saved', JSON.stringify(r.json?.order && [r.json.order.payment_status, r.json.order.gcash_ref_no]));
+  r = await a1.get('/api/admin/trip-candidates?branch_id=1');
+  ok(r.json?.orders?.some(c => c.id === oGu?.id), 'verified GCash order becomes a trip candidate');
+  await expect(cust.post(`/api/orders/${oGu.id}/cancel`, { reason: 'Test cleanup' }), 200, 'clean up the GCash test order');
+
   await expect(a1.post('/api/admin/trips', { ...tripBase, trip_date: '2020-01-01' }), 422, 'trip in the past');
   await expect(a1.post('/api/admin/trips', { ...tripBase, driver_id: 5 }), 422, 'driver without login');
   await expect(a1.post('/api/admin/trips', { ...tripBase, driver_id: 8 }), 422, 'driver from other branch');
@@ -392,6 +500,7 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   ok(s1?.cash_collected === 0, 'no cash for prepaid GCash', String(s1?.cash_collected));
   r = await cust.get(`/api/orders/${oG.id}`);
   ok(r.json?.order?.status === 'completed', 'prepaid order auto-completed', r.json?.order?.status);
+  if (globalThis.gcashShot) await expect(d1.get(globalThis.gcashShot), 200, "driver on the order's trip can fetch its receipt");
   await expect(d1.post(`/api/stops/${stops[oPhone.id].id}/fail`, {}), 422, 'fail without reason');
   await expect(d1.post(`/api/stops/${stops[oPhone.id].id}/fail`, { reason: 'other' }), 422, 'fail "other" without notes');
   r = await expect(d1.post(`/api/stops/${stops[oPhone.id].id}/fail`, { reason: 'not_home' }), 200, 'phone stop failed (not home)');
@@ -490,6 +599,10 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   const actions = new Set((r.json?.entries || r.json?.audit || r.json?.items || []).map(e => e.action));
   ok(actions.size > 0, 'audit has entries', [...actions].join(','));
   await expect(a1.get('/api/admin/audit?q=Trip&page=1'), 200, 'audit search');
+  // Manual inventory changes (section 17) are in the central audit log, not only the movement tables.
+  r = await expect(a1.get('/api/admin/audit?action=inventory&branch_id=1&page_size=100'), 200, 'inventory audit');
+  const invActions = (r.json?.entries || r.json?.audit || r.json?.items || []);
+  ok(invActions.some(e => e.action === 'stock_adjusted') && invActions.some(e => e.action === 'gallons_adjusted'), 'stock and gallon adjustments audited', [...new Set(invActions.map(e => e.action))].join(','));  r = await expect(a1.get('/api/admin/feedback'), 200, 'feedback list');
   r = await expect(a1.get('/api/admin/feedback'), 200, 'feedback list');
   ok((r.json?.feedback || []).length >= 2, 'feedback listed', String((r.json?.feedback || []).length));
   await expect(a1.get('/api/admin/feedback?rating=5'), 200, 'feedback filter');
@@ -562,7 +675,24 @@ const newPhone = (n) => '0927' + String(rnd + n).slice(-7);
   await expect(del.post('/api/auth/delete-account', { password: 'password123' }), 409, 'delete with open order blocked');
   await expect(del.post(`/api/orders/${r.json.order.id}/cancel`, {}), 200, 'cancel it');
   await expect(del.post('/api/auth/delete-account', { password: 'wrong' }), 422, 'delete wrong password');
+  // A pending job application with an ID upload: its personal data and files go with the account.
+  r = await expect(del.post('/api/me/applications', { position: 'delivery_staff', branch_id: 1, contact_phone: newPhone(4), home_address: 'Purok 9, Bunguiao', experience: 'Driver 3 years' }, { file_id: PNG }), 201, 'apply before deleting');
+  const delApp = r.json?.application;
+  const delFile = delApp?.files?.[0]?.url?.replace(/^https?:\/\/[^/]+/, '');
+  const ownD = new S('owner-del'); await login(ownD, 'owner@aquafresh.test');
+  ok(delFile, 'application file url', JSON.stringify(delApp?.files));
+  if (delFile) await expect(ownD.get(delFile), 200, 'owner can open the ID before deletion');
   await expect(del.post('/api/auth/delete-account', { password: 'password123' }), 200, 'delete account');
+  if (delFile) await expect(ownD.get(delFile), 404, 'ID file deleted with the account');
+  r = await expect(ownD.get(`/api/admin/applications/${delApp?.id}`), 200, 'application record kept');
+  const ga = r.json?.application;
+  ok(ga?.status === 'rejected' && ga.home_address === 'Removed' && !ga.contact_phone && !ga.experience && !ga.files?.length,
+    'application anonymised, closed, no files', JSON.stringify(ga && [ga.status, ga.home_address, ga.contact_phone, ga.experience, ga.files?.length, ga.review_notes]));
+  if (delFile && process.env.UPLOAD_DIR) {
+    ok(!fs.existsSync(process.env.UPLOAD_DIR + '/' + decodeURIComponent(delFile.split('/').pop())), 'ID file removed from disk');
+  } else {
+    ok(false, 'disk check needs UPLOAD_DIR (run through tests/run.mjs)');
+  }
   await expect(new S('x').post('/api/auth/login', { login: `del${rnd}@example.test`, password: 'password123' }), 401, 'deleted user cannot log in');
 
   sec('24. Manicahan branch end-to-end');

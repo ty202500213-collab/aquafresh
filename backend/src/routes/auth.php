@@ -36,7 +36,8 @@ function route_register(): void
     $body = json_body();
     $password = isset($body['password']) && is_string($body['password']) ? $body['password'] : '';
 
-    // A phone-order customer (no password yet) can claim their account by signing up with that number.
+    // A phone-order customer (no password yet) can claim their account by signing up with that number,
+    // but only with the code we text to it: knowing someone's number is not proof that you own it.
     $claimId = null;
     $phone = normalize_ph_phone(str_field($body, 'phone'));
     if ($phone !== '') {
@@ -59,8 +60,30 @@ function route_register(): void
 
     $hash = password_hash($password, PASSWORD_DEFAULT);
     if ($claimId) {
-        db()->prepare('UPDATE users SET first_name = ?, middle_name = ?, last_name = ?, suffix = ?, name_needs_review = 0, email = ?, password_hash = ?, privacy_consent_at = NOW() WHERE id = ?')
-            ->execute([...$name, $email, $hash, $claimId]);
+        $code = preg_replace('/\D+/', '', str_field($body, 'code'));
+        if ($code === '') {
+            // Step 1: text a code to the number. Nothing is changed until it comes back.
+            $sent = tx(static fn () => send_phone_code((int) $claimId, $phone,
+                'AquaFresh: Your code to finish signing up is {code}. It expires in 10 minutes. Never share this code with anyone.'));
+            if (!$sent) {
+                throw new HttpError(429, 'Too many codes were sent to this number. Please wait 15 minutes and try again.');
+            }
+            json_response(['needs_code' => true,
+                'message' => 'This number already has orders with us. We texted a 6-digit code to it. Enter the code to finish signing up.'], 202);
+            return;
+        }
+        // Step 2: the code proves the number is theirs; claim the account in the same transaction.
+        $ok = tx(static function () use ($claimId, $code, $name, $email, $hash) {
+            if (!check_phone_code((int) $claimId, $code)) {
+                return false;
+            }
+            db()->prepare('UPDATE users SET first_name = ?, middle_name = ?, last_name = ?, suffix = ?, name_needs_review = 0, email = ?, password_hash = ?, privacy_consent_at = NOW() WHERE id = ? AND password_hash IS NULL')
+                ->execute([...$name, $email, $hash, $claimId]);
+            return true;
+        });
+        if (!$ok) {
+            throw new HttpError(422, 'That code is wrong or has expired. Check the text or ask for a new code.', ['code' => 'Wrong or expired code.']);
+        }
         $userId = (int) $claimId;
     } else {
         db()->prepare(
@@ -82,27 +105,26 @@ function route_login(): void
         throw new HttpError(422, 'Enter your email or phone and password.');
     }
 
-    // Simple brute-force brake per session.
-    start_session();
-    $fails = $_SESSION['login_fails'] ?? [];
-    $fails = array_values(array_filter($fails, static fn ($t) => $t > time() - 300));
-    if (count($fails) >= 8) {
+    $row = find_login_user($login);
+
+    // Brute-force brake, kept in the database so a new session doesn't reset it.
+    $key = login_throttle_key($login, $row);
+    $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    if (login_throttled($key, $ip)) {
         throw new HttpError(429, 'Too many attempts. Please wait a few minutes and try again.');
     }
 
-    $row = find_login_user($login);
-
     // Same message for unknown user and wrong password, so accounts can't be probed.
     if (!$row || $row['password_hash'] === null || !password_verify($password, $row['password_hash'])) {
-        $fails[] = time();
-        $_SESSION['login_fails'] = $fails;
+        db()->prepare('INSERT INTO login_attempts (throttle_key, ip) VALUES (?, ?)')->execute([$key, $ip]);
+        db()->exec('DELETE FROM login_attempts WHERE created_at < NOW() - INTERVAL 1 DAY');
         throw new HttpError(401, 'Incorrect email/phone or password.');
     }
     if (!(int) $row['is_active']) {
         throw new HttpError(403, 'This account has been deactivated. Please contact the branch.');
     }
 
-    unset($_SESSION['login_fails']);
+    db()->prepare('DELETE FROM login_attempts WHERE throttle_key = ? AND ip = ?')->execute([$key, $ip]);
     login_user((int) $row['id']);
     json_response(['user' => load_user((int) $row['id'])]);
 }
@@ -166,8 +188,9 @@ function route_delete_account(): void
     if ((int) $open->fetchColumn() > 0) {
         throw new HttpError(409, 'You still have open orders. Please wait until they are completed.');
     }
-    // Data Privacy Act: anonymise personal data but keep sales records.
-    tx(static function () use ($user) {
+    // Data Privacy Act: anonymise personal data but keep sales records. Job applications keep only
+    // branch, position, status and dates; their uploaded IDs and clearances are deleted.
+    $files = tx(static function () use ($user) {
         db()->prepare(
             "UPDATE users SET first_name = 'Deleted', middle_name = NULL, last_name = 'customer', suffix = NULL, name_needs_review = 0, email = NULL, phone = NULL, password_hash = NULL,
                     is_active = 0 WHERE id = ?"
@@ -176,7 +199,28 @@ function route_delete_account(): void
             "UPDATE addresses SET recipient_name = 'Deleted', contact_number = '', alt_contact_number = NULL,
                     street_house = 'Removed', landmark = NULL, delivery_notes = NULL, is_deleted = 1 WHERE user_id = ?"
         )->execute([$user['id']]);
+        $f = db()->prepare(
+            'SELECT f.file_name FROM staff_application_files f JOIN staff_applications a ON a.id = f.application_id WHERE a.user_id = ?'
+        );
+        $f->execute([$user['id']]);
+        $names = $f->fetchAll(PDO::FETCH_COLUMN);
+        db()->prepare('DELETE f FROM staff_application_files f JOIN staff_applications a ON a.id = f.application_id WHERE a.user_id = ?')
+            ->execute([$user['id']]);
+        db()->prepare(
+            "UPDATE staff_applications SET contact_phone = '', contact_email = NULL, home_address = 'Removed', experience = NULL,
+                    status = IF(status = 'pending', 'rejected', status),
+                    reviewed_at = IF(status = 'rejected' AND reviewed_at IS NULL, NOW(), reviewed_at),
+                    review_notes = IF(reviewed_by IS NULL, 'Withdrawn: the applicant deleted their account', review_notes)
+              WHERE user_id = ?"
+        )->execute([$user['id']]);
+        return $names;
     });
+    // Files go only after the database change is saved, so a failed request never loses them.
+    foreach ($files as $name) {
+        if (preg_match('/^[a-z]+-\d{8}-[a-f0-9]{16}\.(jpg|png|webp|heic|pdf)$/', $name)) {
+            @unlink(upload_dir() . '/' . $name);
+        }
+    }
     logout_user();
     json_response(['ok' => true]);
 }
@@ -190,6 +234,77 @@ function find_login_user(string $login): ?array
     );
     $stmt->execute([strtolower($login), $phone, $phone]);
     return $stmt->fetch() ?: null;
+}
+
+/** Throttle key: the account (so its email and its number share one count), or the unknown login typed. */
+function login_throttle_key(string $login, ?array $row): string
+{
+    if ($row) {
+        return hash('sha256', 'user:' . $row['id']);
+    }
+    $phone = normalize_ph_phone($login);
+    return hash('sha256', 'login:' . ($phone !== '' ? $phone : strtolower(trim($login))));
+}
+
+/**
+ * True when logins for this account must wait: 8 failures from one address in 5 minutes, or 30 from
+ * anywhere in 15 minutes. The per-address limit means one person guessing can't lock the owner out
+ * from their own device; the overall limit still slows guessing spread over many addresses.
+ */
+function login_throttled(string $key, string $ip): bool
+{
+    $stmt = db()->prepare(
+        'SELECT COUNT(CASE WHEN ip = ? AND created_at > NOW() - INTERVAL 5 MINUTE THEN 1 END),
+                COUNT(*)
+           FROM login_attempts WHERE throttle_key = ? AND created_at > NOW() - INTERVAL 15 MINUTE'
+    );
+    $stmt->execute([$ip, $key]);
+    [$fromHere, $total] = $stmt->fetch(PDO::FETCH_NUM);
+    return (int) $fromHere >= 8 || (int) $total >= 30;
+}
+
+/**
+ * Texts a new 6-digit code to an account's number ({code} in $text is replaced by it). A new code
+ * replaces any earlier one. At most 3 codes per account every 15 minutes: returns false past that.
+ * Run inside a transaction.
+ */
+function send_phone_code(int $userId, string $phone, string $text): bool
+{
+    $n = db()->prepare('SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE');
+    $n->execute([$userId]);
+    if ((int) $n->fetchColumn() >= 3) {
+        return false;
+    }
+    db()->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')->execute([$userId]);
+    $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+    db()->prepare('INSERT INTO password_resets (user_id, code_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL 10 MINUTE)')
+        ->execute([$userId, password_hash($code, PASSWORD_DEFAULT)]);
+    queue_sms($userId, $phone, str_replace('{code}', $code, $text), 'password_reset', null, str_replace('{code}', '******', $text));
+    return true;
+}
+
+/** Uses up the account's current texted code if $code matches it (5 wrong tries cancel it). Run inside a transaction. */
+function check_phone_code(int $userId, string $code): bool
+{
+    if (strlen($code) !== 6) {
+        return false;
+    }
+    $s = db()->prepare(
+        'SELECT * FROM password_resets WHERE user_id = ? AND used_at IS NULL AND expires_at > NOW() ORDER BY id DESC LIMIT 1 FOR UPDATE'
+    );
+    $s->execute([$userId]);
+    $r = $s->fetch();
+    if (!$r) {
+        return false;
+    }
+    if (!password_verify($code, $r['code_hash'])) {
+        $tries = (int) $r['attempts'] + 1;
+        db()->prepare('UPDATE password_resets SET attempts = ?, used_at = IF(? >= 5, NOW(), NULL) WHERE id = ?')
+            ->execute([$tries, $tries, $r['id']]);
+        return false;
+    }
+    db()->prepare('UPDATE password_resets SET used_at = NOW() WHERE id = ?')->execute([$r['id']]);
+    return true;
 }
 
 /**
@@ -212,21 +327,8 @@ function route_forgot_password(): void
 
     $row = find_login_user($login);
     if ($row && (int) $row['is_active'] && $row['phone'] && $row['password_hash'] !== null) {
-        tx(static function () use ($row) {
-            // At most 3 codes per account every 15 minutes.
-            $n = db()->prepare('SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND created_at > NOW() - INTERVAL 15 MINUTE');
-            $n->execute([$row['id']]);
-            if ((int) $n->fetchColumn() >= 3) {
-                return;
-            }
-            // A new code replaces any earlier one.
-            db()->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')->execute([$row['id']]);
-            $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-            db()->prepare('INSERT INTO password_resets (user_id, code_hash, expires_at) VALUES (?, ?, NOW() + INTERVAL 10 MINUTE)')
-                ->execute([$row['id'], password_hash($code, PASSWORD_DEFAULT)]);
-            $text = "AquaFresh: Your password reset code is $code. It expires in 10 minutes. Never share this code with anyone.";
-            queue_sms((int) $row['id'], $row['phone'], $text, 'password_reset', null, str_replace($code, '******', $text));
-        });
+        tx(static fn () => send_phone_code((int) $row['id'], $row['phone'],
+            'AquaFresh: Your password reset code is {code}. It expires in 10 minutes. Never share this code with anyone.'));
     }
     json_response(['ok' => true]);
 }
@@ -252,21 +354,9 @@ function route_reset_password(): void
         if (!$row || !(int) $row['is_active'] || $row['password_hash'] === null) {
             return false;
         }
-        $s = db()->prepare(
-            'SELECT * FROM password_resets WHERE user_id = ? AND used_at IS NULL AND expires_at > NOW() ORDER BY id DESC LIMIT 1 FOR UPDATE'
-        );
-        $s->execute([$row['id']]);
-        $r = $s->fetch();
-        if (!$r) {
+        if (!check_phone_code((int) $row['id'], $code)) {
             return false;
         }
-        if (!password_verify($code, $r['code_hash'])) {
-            $tries = (int) $r['attempts'] + 1;
-            db()->prepare('UPDATE password_resets SET attempts = ?, used_at = IF(? >= 5, NOW(), NULL) WHERE id = ?')
-                ->execute([$tries, $tries, $r['id']]);
-            return false;
-        }
-        db()->prepare('UPDATE password_resets SET used_at = NOW() WHERE id = ?')->execute([$r['id']]);
         db()->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $row['id']]);
         notify((int) $row['id'], 'Password changed',
             'Your password was reset with a code sent to your phone. If this wasn\'t you, contact the branch right away.');
